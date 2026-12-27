@@ -27,6 +27,11 @@ public sealed partial class ExcelWorksheet
 
     #region Prop
     /// <summary>
+    /// 模板工作表在更新快照之前同步校验并修改对应的 XML
+    /// </summary>
+    internal Action<int, int, object?>? WriteTemplateCell { get; set; }
+
+    /// <summary>
     /// 工作簿内唯一的表名
     /// </summary>
     public string Name { get; internal set; }
@@ -116,10 +121,12 @@ public sealed partial class ExcelWorksheet
         Validate(row, column);
         if (value is null or "")
         {
+            WriteTemplateCell?.Invoke(row, column, null);
             cells.Remove((row, column));
             return;
         }
         ValidateValue(value);
+        WriteTemplateCell?.Invoke(row, column, ExportValue(value));
         cells[(row, column)] = value;
     }
 
@@ -239,7 +246,7 @@ public sealed partial class ExcelWorksheet
     /// </summary>
     /// <param name="row">行号</param>
     /// <param name="column">列号</param>
-    private static void Validate(int row, int column)
+    internal static void Validate(int row, int column)
     {
         if (row < 1 || row > 1048576)
             throw new ArgumentOutOfRangeException(nameof(row));

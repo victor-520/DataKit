@@ -24,12 +24,12 @@ internal static class ExcelCodec
     /// <summary>
     /// 输入文件的字节上限
     /// </summary>
-    private const int MaxBytes = 32 * 1024 * 1024;
+    internal const int MaxBytes = 32 * 1024 * 1024;
 
     /// <summary>
     /// 所有表从 A1 展开后的坐标预算
     /// </summary>
-    private const int MaxCells = 1000000;
+    internal const int MaxCells = 1000000;
     #endregion
 
 #if NET8_0_OR_GREATER
@@ -101,12 +101,14 @@ internal static class ExcelCodec
     /// <param name="path">源路径</param>
     /// <param name="binary">是否要求二进制格式，空值自动识别</param>
     /// <param name="token">取消令牌</param>
+    /// <param name="capture">模板模式保留同次读取的原包副本</param>
     /// <returns>工作簿快照</returns>
-    private static async Task<ExcelWorkbook> ReadAsync(
+    internal static async Task<ExcelWorkbook> ReadAsync(
         Stream source,
         string? path,
         bool? binary,
-        CancellationToken token
+        CancellationToken token,
+        Action<byte[]>? capture = null
     )
     {
         using var data = new MemoryStream();
@@ -147,6 +149,7 @@ internal static class ExcelCodec
                 }
                 remaining -= area;
             } while (reader.NextResult());
+            capture?.Invoke(data.ToArray());
             return book;
         }
         catch (Exception ex)
@@ -410,7 +413,7 @@ internal static class ExcelCodec
     /// <param name="data">位于起点的工作簿</param>
     /// <param name="buffer">复用的分块缓冲区</param>
     /// <param name="token">取消令牌</param>
-    private static void ValidateArchive(Stream data, byte[] buffer, CancellationToken token)
+    internal static void ValidateArchive(Stream data, byte[] buffer, CancellationToken token)
     {
         using var archive = new ZipArchive(data, ZipArchiveMode.Read, true);
         CheckLimit(archive.Entries.Count, 4096);
@@ -441,7 +444,7 @@ internal static class ExcelCodec
     /// <param name="path">文件路径</param>
     /// <param name="writing">是否写入</param>
     /// <returns>读取 xls 时为真</returns>
-    private static bool IsBinary(string path, bool writing)
+    internal static bool IsBinary(string path, bool writing)
     {
         if (path == null)
             throw new ArgumentNullException(nameof(path));
@@ -464,7 +467,7 @@ internal static class ExcelCodec
     /// </summary>
     /// <param name="count">本次用量</param>
     /// <param name="limit">可用额度</param>
-    private static void CheckLimit(long count, long limit)
+    internal static void CheckLimit(long count, long limit)
     {
         if (count > limit)
             throw new DataKitException(

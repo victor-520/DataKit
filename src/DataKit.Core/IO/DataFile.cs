@@ -93,32 +93,49 @@ internal static class DataFile
     /// <param name="append">仅向原文件末尾写入的回调</param>
     /// <param name="token">等待和追加期间的取消令牌</param>
     /// <returns>追加与刷新任务，失败时尝试恢复原长度</returns>
-    internal static Task AppendAsync(string path, Func<Stream,CancellationToken,Task> append, CancellationToken token)
+    internal static Task AppendAsync(
+        string path,
+        Func<Stream, CancellationToken, Task> append,
+        CancellationToken token
+    )
     {
-        if (append == null) throw new ArgumentNullException(nameof(append));
-        return WithWriteLockAsync(GetFilePath(path), async p =>
-        {
-            using var stream = new FileStream(p, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 4096, true);
-            long length = stream.Length;
-            try
+        if (append == null)
+            throw new ArgumentNullException(nameof(append));
+        return WithWriteLockAsync(
+            GetFilePath(path),
+            async p =>
             {
-                await append(stream, token).ConfigureAwait(false);
-                token.ThrowIfCancellationRequested();
-                await stream.FlushAsync(token).ConfigureAwait(false);
-            }
-            catch (Exception error)
-            {
+                using var stream = new FileStream(
+                    p,
+                    FileMode.OpenOrCreate,
+                    FileAccess.ReadWrite,
+                    FileShare.None,
+                    4096,
+                    true
+                );
+                long length = stream.Length;
                 try
                 {
-                    if (stream.Length != length) stream.SetLength(length);
+                    await append(stream, token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    await stream.FlushAsync(token).ConfigureAwait(false);
                 }
-                catch (Exception rollback)
+                catch (Exception error)
                 {
-                    error.Data["DataKit.RollbackError"] = rollback;
+                    try
+                    {
+                        if (stream.Length != length)
+                            stream.SetLength(length);
+                    }
+                    catch (Exception rollback)
+                    {
+                        error.Data["DataKit.RollbackError"] = rollback;
+                    }
+                    throw;
                 }
-                throw;
-            }
-        }, token);
+            },
+            token
+        );
     }
 
     /// <summary>
@@ -128,7 +145,11 @@ internal static class DataFile
     /// <param name="action">锁内操作，不可重入同一路径</param>
     /// <param name="token">等待锁的取消令牌</param>
     /// <returns>写操作与释放锁的任务</returns>
-    private static async Task WithWriteLockAsync(string fullPath, Func<string, Task> action, CancellationToken token)
+    private static async Task WithWriteLockAsync(
+        string fullPath,
+        Func<string, Task> action,
+        CancellationToken token
+    )
     {
         token.ThrowIfCancellationRequested();
         SemaphoreSlim gate;

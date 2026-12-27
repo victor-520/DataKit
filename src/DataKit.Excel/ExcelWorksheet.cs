@@ -11,7 +11,7 @@ namespace DataKit.Excel;
 /// <summary>
 /// 按实际非空单元格存储工作表，行列均从 1 开始
 /// </summary>
-public sealed class ExcelWorksheet
+public sealed partial class ExcelWorksheet
 {
     #region Field
     /// <summary>
@@ -119,6 +119,16 @@ public sealed class ExcelWorksheet
             cells.Remove((row, column));
             return;
         }
+        ValidateValue(value);
+        cells[(row, column)] = value;
+    }
+
+    /// <summary>
+    /// 对快照与逐行输出执行相同的标量检查
+    /// </summary>
+    /// <param name="value">非空单元格值</param>
+    internal static void ValidateValue(object value)
+    {
         switch (value)
         {
             case string text when text.Length <= 32767:
@@ -149,18 +159,15 @@ public sealed class ExcelWorksheet
                     nameof(value)
                 );
         }
-        cells[(row, column)] = value;
     }
 
     /// <summary>
     /// 按 Excel 数值精度选择写入表示，精确值和长编号使用文本
     /// </summary>
-    /// <param name="row">行号</param>
-    /// <param name="column">列号</param>
+    /// <param name="value">原始标量</param>
     /// <returns>导出引擎可识别的标量</returns>
-    internal object? ExportValue(int row, int column)
+    internal static object? ExportValue(object? value)
     {
-        var value = GetValue(row, column);
         return value switch
         {
             Guid or Enum => value.ToString(),

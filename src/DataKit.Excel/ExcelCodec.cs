@@ -123,16 +123,7 @@ internal static class ExcelCodec
         data.Position = 0;
         try
         {
-            var zip = data.Length >= 4 && data.GetBuffer()[0] == 80 && data.GetBuffer()[1] == 75;
-            if (data.Length < 8 || binary == zip)
-                throw new InvalidDataException("文件头与工作簿格式不符。");
-            if (zip)
-                ValidateArchive(data, buffer, token);
-            data.Position = 0;
-            var config = new ExcelReaderConfiguration { LeaveOpen = true, SinglePassMode = true };
-            using var reader = zip
-                ? ExcelReaderFactory.CreateOpenXmlReader(data, config)
-                : ExcelReaderFactory.CreateBinaryReader(data, config);
+            using var reader = CreateReader(data, path, binary, buffer, token);
             var book = new ExcelWorkbook(path);
             long remaining = MaxCells;
             do
@@ -169,6 +160,92 @@ internal static class ExcelCodec
                 path
             );
         }
+    }
+
+    /// <summary>
+    /// 共享格式、解压预算与单遍读取配置
+    /// </summary>
+    /// <param name="data">从起点读取的源流</param>
+    /// <param name="path">源文件名</param>
+    /// <param name="binary">是否限定为旧格式</param>
+    /// <param name="buffer">校验缓冲区</param>
+    /// <param name="token">取消令牌</param>
+    /// <returns>由调用方释放的读取器</returns>
+    private static IExcelDataReader CreateReader(
+        Stream data,
+        string? path,
+        bool? binary,
+        byte[] buffer,
+        CancellationToken token
+    )
+    {
+        try
+        {
+            CheckLimit(data.Length, MaxBytes);
+            var zip = data.ReadByte() == 80 && data.ReadByte() == 75;
+            data.Position = 0;
+            if (data.Length < 8 || binary == zip)
+                throw new InvalidDataException("文件头与工作簿格式不符。");
+            if (zip)
+                ValidateArchive(data, buffer, token);
+            data.Position = 0;
+            var config = new ExcelReaderConfiguration { LeaveOpen = true, SinglePassMode = true };
+            return zip
+                ? ExcelReaderFactory.CreateOpenXmlReader(data, config)
+                : ExcelReaderFactory.CreateBinaryReader(data, config);
+        }
+        catch (Exception ex)
+            when (ex is not (DataKitException or OperationCanceledException or OutOfMemoryException)
+            )
+        {
+            throw new DataKitException(
+                DataErrorCode.InvalidFormat,
+                "无法打开 Excel 工作簿。",
+                ex,
+                path
+            );
+        }
+    }
+
+    /// <summary>
+    /// 在路径流有效期内处理选定工作表
+    /// </summary>
+    /// <param name="path">源文件</param>
+    /// <param name="sheet">目标名称</param>
+    /// <param name="consume">同步消费读取器</param>
+    /// <param name="token">取消令牌</param>
+    /// <returns>文件读取任务</returns>
+    internal static Task VisitAsync(
+        string path,
+        string sheet,
+        Action<IExcelDataReader> consume,
+        CancellationToken token
+    )
+    {
+        var binary = IsBinary(path, false);
+        return DataFile.ReadAsync(
+            path,
+            (stream, t) =>
+            {
+                using var reader = CreateReader(stream, path, binary, new byte[81920], t);
+                do
+                {
+                    t.ThrowIfCancellationRequested();
+                    if (string.Equals(sheet, reader.Name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        consume(reader);
+                        return Task.CompletedTask;
+                    }
+                } while (reader.NextResult());
+                throw new DataKitException(
+                    DataErrorCode.SheetNotFound,
+                    "找不到指定工作表。",
+                    filePath: path,
+                    location: new DataErrorLocation(sheetName: sheet)
+                );
+            },
+            token
+        );
     }
     #endregion
 
@@ -207,7 +284,6 @@ internal static class ExcelCodec
     )
     {
         ValidateWorkbook(workbook);
-        using var data = new MemoryStream();
         var tables = new Dictionary<string, object>();
         try
         {
@@ -230,10 +306,55 @@ internal static class ExcelCodec
                     token.ThrowIfCancellationRequested();
                     var values = new object?[bounds.LastColumn];
                     for (int col = 1; col <= bounds.LastColumn; col++)
-                        values[col - 1] = sheet.ExportValue(row, col);
+                        values[col - 1] = ExcelWorksheet.ExportValue(sheet.GetValue(row, col));
                     table.Rows.Add(values);
                 }
             }
+            await ExportAsync(target, tables, token).ConfigureAwait(false);
+        }
+        finally
+        {
+            foreach (DataTable table in tables.Values)
+                table.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// 按行导出单表，验证成品后安全替换文件
+    /// </summary>
+    /// <param name="path">目标文件</param>
+    /// <param name="sheet">工作表名</param>
+    /// <param name="rows">延迟生成的记录</param>
+    /// <param name="token">取消令牌</param>
+    /// <returns>保存任务</returns>
+    internal static Task SaveRowsAsync(
+        string path,
+        string sheet,
+        IEnumerable<Dictionary<string, object?>> rows,
+        CancellationToken token
+    )
+    {
+        IsBinary(path, true);
+        var tables = new Dictionary<string, object> { { sheet, rows } };
+        return DataFile.SaveAsync(path, (s, t) => ExportAsync(s, tables, t), null, token);
+    }
+
+    /// <summary>
+    /// 复用安全导出设置，在复制前检查压缩包
+    /// </summary>
+    /// <param name="target">输出流</param>
+    /// <param name="tables">各工作表的数据源</param>
+    /// <param name="token">取消令牌</param>
+    /// <returns>写入任务</returns>
+    private static async Task ExportAsync(
+        Stream target,
+        Dictionary<string, object> tables,
+        CancellationToken token
+    )
+    {
+        using var data = new MemoryStream();
+        try
+        {
             var settings = new OpenXmlConfiguration
             {
                 AutoFilter = false,
@@ -261,11 +382,6 @@ internal static class ExcelCodec
             )
         {
             throw new DataKitException(DataErrorCode.SaveFailed, "无法生成 xlsx 工作簿。", ex);
-        }
-        finally
-        {
-            foreach (DataTable table in tables.Values)
-                table.Dispose();
         }
         token.ThrowIfCancellationRequested();
         data.Position = 0;

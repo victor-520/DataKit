@@ -103,27 +103,12 @@ internal sealed class CsvLayout
         var members =
             type.IsArray || table != null
                 ? Array.Empty<PropertyInfo>()
-                : type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
-                    .Where(p =>
-                        p.GetIndexParameters().Length == 0
-                        && (reading ? p.GetSetMethod() : p.GetGetMethod()) != null
-                    )
-                    .ToArray();
+                : ColumnBinding.Members(type, reading);
         var names =
             type.IsArray ? options.Headers ?? Array.Empty<string>()
             : table != null ? table.Columns.Cast<DataColumn>().Select(c => c.ColumnName)
             : members.Select(p => p.Name);
-        maps =
-            options.Columns?.OrderBy(m => m.Index).ToArray()
-            ?? names
-                .Where(n => !options.Ignore.Contains(n))
-                .Select((n, i) => new ColumnMap(i, n))
-                .ToArray();
-        if (
-            maps.Where((m, i) => m.Index != i).Any()
-            || maps.Select(m => m.MemberName).Distinct().Count() != maps.Length
-        )
-            throw new ArgumentException("列索引须从零连续且成员名唯一。");
+        maps = ColumnBinding.Resolve(options.Columns, names, options.Ignore);
         if (
             maps.Length == 0
             && !(

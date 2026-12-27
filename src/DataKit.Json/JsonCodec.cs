@@ -1,0 +1,293 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.Threading;
+using DataKit.Core;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Converters;
+using Newtonsoft.Json.Serialization;
+
+namespace DataKit.Json;
+
+/// <summary>
+/// 隔离全局设置，按单次操作创建序列化器
+/// </summary>
+internal static class JsonCodec
+{
+    #region Field
+    /// <summary>
+    /// 复用属性契约缓存，保留显式名称和字典键
+    /// </summary>
+    private static readonly DefaultContractResolver CamelResolver = new()
+    {
+        NamingStrategy = new CamelCaseNamingStrategy(),
+    };
+    #endregion
+
+
+    #region 文本转换
+    /// <summary>
+    /// 将对象写为单个 JSON 值，不输出历史类型映射
+    /// </summary>
+    /// <typeparam name="T">源类型</typeparam>
+    /// <param name="value">源值</param>
+    /// <param name="options">转换策略</param>
+    /// <param name="path">错误来源路径</param>
+    /// <param name="token">取消令牌</param>
+    /// <returns>完整 JSON 文本</returns>
+    internal static string Encode<T>(
+        T value,
+        JsonOptions? options,
+        string? path,
+        CancellationToken token
+    )
+    {
+        token.ThrowIfCancellationRequested();
+        var serializer = Create(options ?? new(), false);
+        using var buffer = new StringWriter(CultureInfo.InvariantCulture);
+        using var writer = new JsonTextWriter(buffer);
+        try
+        {
+            serializer.Serialize(writer, value);
+            token.ThrowIfCancellationRequested();
+            return buffer.ToString();
+        }
+        catch (Exception ex)
+            when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            throw new DataKitException(
+                DataErrorCode.SerializationFailed,
+                "JSON 序列化失败。",
+                ex,
+                path,
+                new DataErrorLocation(memberPath: writer.Path)
+            );
+        }
+    }
+
+    /// <summary>
+    /// 先检查整个文档的类型权限，再按目标类型读取原文以保留小数精度
+    /// </summary>
+    /// <typeparam name="T">目标类型</typeparam>
+    /// <param name="json">单个 JSON 值</param>
+    /// <param name="options">转换策略</param>
+    /// <param name="path">错误来源路径</param>
+    /// <param name="token">取消令牌</param>
+    /// <returns>转换结果或允许的空值</returns>
+    internal static T? Decode<T>(
+        string json,
+        JsonOptions? options,
+        string? path,
+        CancellationToken token
+    )
+    {
+        if (json == null)
+            throw new ArgumentNullException(nameof(json));
+        token.ThrowIfCancellationRequested();
+        options ??= new();
+        var serializer = Create(options, true);
+        using var reader = new JsonTextReader(new StringReader(json))
+        {
+            MaxDepth = options.MaxDepth,
+            DateParseHandling = DateParseHandling.None,
+        };
+        try
+        {
+            Validate(json, options, path, token);
+            var result = serializer.Deserialize<T>(reader);
+            token.ThrowIfCancellationRequested();
+            return result;
+        }
+        catch (JsonReaderException ex)
+        {
+            throw new DataKitException(
+                DataErrorCode.InvalidFormat,
+                "JSON 内容无效。",
+                ex,
+                path,
+                Location(ex.Path, ex.LineNumber, ex.LinePosition)
+            );
+        }
+        catch (Exception ex)
+            when (ex
+                    is not DataKitException
+                        and not OperationCanceledException
+                        and not OutOfMemoryException
+            )
+        {
+            throw new DataKitException(
+                DataErrorCode.DeserializationFailed,
+                "JSON 无法转换为目标类型。",
+                ex,
+                path,
+                Location(reader.Path, reader.LineNumber, reader.LinePosition)
+            );
+        }
+    }
+
+    /// <summary>
+    /// 仅传递已知的物理位置
+    /// </summary>
+    /// <param name="member">节点路径</param>
+    /// <param name="line">行号</param>
+    /// <param name="column">列号</param>
+    /// <returns>可用位置</returns>
+    private static DataErrorLocation Location(string? member, int line, int column) =>
+        new(
+            memberPath: member,
+            lineNumber: line > 0 ? line : null,
+            columnNumber: column > 0 ? column : null
+        );
+    #endregion
+
+
+    #region 类型与格式校验
+    /// <summary>
+    /// 拒绝未授权元数据，包括未知属性中引擎可能跳过的嵌套类型
+    /// </summary>
+    /// <param name="json">待检查文本</param>
+    /// <param name="options">类型许可与深度上限</param>
+    /// <param name="path">来源路径</param>
+    /// <param name="token">逐标记检查的取消令牌</param>
+    private static void Validate(
+        string json,
+        JsonOptions options,
+        string? path,
+        CancellationToken token
+    )
+    {
+        using var reader = new JsonTextReader(new StringReader(json))
+        {
+            MaxDepth = options.MaxDepth,
+            DateParseHandling = DateParseHandling.None,
+        };
+        bool found = false;
+        int open = 0;
+        bool first = false;
+        bool afterType = false;
+        while (reader.Read())
+        {
+            token.ThrowIfCancellationRequested();
+            if (reader.TokenType == JsonToken.Comment)
+                continue;
+            found = true;
+            if (reader.TokenType is JsonToken.StartArray or JsonToken.StartObject)
+                open++;
+            if (reader.TokenType is JsonToken.EndArray or JsonToken.EndObject)
+                open--;
+            if (reader.TokenType is JsonToken.Undefined or JsonToken.StartConstructor)
+                throw new DataKitException(
+                    DataErrorCode.InvalidFormat,
+                    "不支持此 JSON 表达式。",
+                    filePath: path,
+                    location: Location(reader.Path, reader.LineNumber, reader.LinePosition)
+                );
+            if (reader.TokenType == JsonToken.PropertyName)
+            {
+                var name = (string)reader.Value!;
+                if (
+                    name == "$type"
+                    && first
+                    && reader.Read()
+                    && reader.TokenType == JsonToken.String
+                    && options.LegacyTypes.ContainsKey((string)reader.Value!)
+                )
+                {
+                    first = false;
+                    afterType = true;
+                    continue;
+                }
+                if (
+                    name is "$type" or "$id" or "$ref" or "$value"
+                    || (name == "$values" && !afterType)
+                )
+                    throw new DataKitException(
+                        DataErrorCode.TypeNotAllowed,
+                        "未授权的 JSON 元数据。",
+                        filePath: path,
+                        location: Location(reader.Path, reader.LineNumber, reader.LinePosition)
+                    );
+            }
+            first = reader.TokenType == JsonToken.StartObject;
+            afterType = false;
+        }
+        if (!found || open != 0)
+            throw new DataKitException(
+                DataErrorCode.InvalidFormat,
+                "需要完整的 JSON 值。",
+                filePath: path,
+                location: Location(reader.Path, reader.LineNumber, reader.LinePosition)
+            );
+    }
+
+    /// <summary>
+    /// 仅在读取且指定映射时启用受限类型解析
+    /// </summary>
+    /// <param name="options">当前操作的策略</param>
+    /// <param name="reading">是否读取</param>
+    /// <returns>独立引擎实例</returns>
+    private static JsonSerializer Create(JsonOptions options, bool reading)
+    {
+        if (options.MaxDepth <= 0)
+            throw new ArgumentOutOfRangeException(nameof(options.MaxDepth));
+        var serializer = new JsonSerializer
+        {
+            SerializationBinder = new LegacyBinder(options),
+            TypeNameHandling =
+                reading && options.LegacyTypes.Count > 0
+                    ? TypeNameHandling.Auto
+                    : TypeNameHandling.None,
+            MaxDepth = options.MaxDepth,
+            CheckAdditionalContent = true,
+            DateParseHandling = DateParseHandling.None,
+            FloatParseHandling = options.FloatAsDecimal
+                ? FloatParseHandling.Decimal
+                : FloatParseHandling.Double,
+            Formatting = options.Indented ? Formatting.Indented : Formatting.None,
+            NullValueHandling = options.IgnoreNulls
+                ? NullValueHandling.Ignore
+                : NullValueHandling.Include,
+            MissingMemberHandling = options.RejectUnknownProperties
+                ? MissingMemberHandling.Error
+                : MissingMemberHandling.Ignore,
+        };
+        if (options.DateFormat != null)
+            serializer.DateFormatString = options.DateFormat;
+        if (options.CamelCase)
+            serializer.ContractResolver = CamelResolver;
+        foreach (var converter in options.Converters)
+            serializer.Converters.Add(converter);
+        if (options.EnumAsString)
+            serializer.Converters.Add(new StringEnumConverter());
+        return serializer;
+    }
+    #endregion
+
+
+    #region 嵌套类型
+    /// <summary>
+    /// 只查调用方映射，禁止动态加载程序集
+    /// </summary>
+    /// <param name="options">显式类型许可</param>
+    private sealed class LegacyBinder(JsonOptions options) : ISerializationBinder
+    {
+        #region Override ISerializationBinder
+        /// <inheritdoc />
+        public Type BindToType(string? assemblyName, string typeName)
+        {
+            var key = assemblyName == null ? typeName : typeName + ", " + assemblyName;
+            return options.LegacyTypes.TryGetValue(key, out var type)
+                ? type
+                : throw new JsonSerializationException("未登记的类型。");
+        }
+
+        /// <inheritdoc />
+        public void BindToName(
+            Type serializedType,
+            out string? assemblyName,
+            out string? typeName
+        ) => throw new JsonSerializationException("不支持输出类型信息。");
+        #endregion
+    }
+    #endregion
+}

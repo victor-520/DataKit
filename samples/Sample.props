@@ -1,0 +1,18 @@
+<Project>
+  <!-- 默认从源码运行。指定 SamplePackageVersion 时只消费 NuGet 包。 -->
+  <PropertyGroup>
+    <SampleModule Condition="'$(SampleModule)' == ''">All</SampleModule>
+    <SampleId>DataKit.$(SampleModule)</SampleId>
+    <SampleId Condition="'$(SampleModule)' == 'All'">DataKit</SampleId>
+    <DefineConstants>$(DefineConstants);SAMPLE_$(SampleModule)</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../Shared/Demo.cs" Link="Demo.cs" />
+    <ProjectReference Condition="'$(SamplePackageVersion)' == ''" Include="../../src/$(SampleId)/$(SampleId).csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(SamplePackageVersion)' != ''">
+    <PackageVersion Include="$(SampleId)" Version="$(SamplePackageVersion)" />
+    <PackageReference Include="$(SampleId)" />
+  </ItemGroup>
+</Project>

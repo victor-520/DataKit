@@ -1,0 +1,37 @@
+<Project ToolsVersion="Current" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)/$(MSBuildToolsVersion)/Microsoft.Common.props" />
+  <PropertyGroup>
+    <Configuration Condition="'$(Configuration)' == ''">Debug</Configuration>
+    <Platform Condition="'$(Platform)' == ''">AnyCPU</Platform>
+    <ProjectGuid>{CB384D0A-B143-41CE-801A-9AF71B6052A2}</ProjectGuid>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>DataKit.Samples</RootNamespace>
+    <AssemblyName>WinForms.Classic.Net472</AssemblyName>
+    <TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>
+    <OutputPath>$(BaseOutputPath)$(Configuration)/net472/</OutputPath>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <RestoreProjectStyle>PackageReference</RestoreProjectStyle>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Data" />
+    <Compile Include="../Shared/WinFormsProgram.cs" Link="Program.cs" />
+  </ItemGroup>
+  <Import Project="../Sample.props" />
+  <!-- 传统项目不会把聚合项目的间接项目引用传给编译器。 -->
+  <ItemGroup Condition="'$(SamplePackageVersion)' == ''">
+    <ProjectReference Include="../../src/DataKit.Core/DataKit.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(SamplePackageVersion)' == '' and '$(SampleModule)' == 'All'">
+    <ProjectReference Remove="../../src/DataKit/DataKit.csproj" />
+    <ProjectReference Include="../../src/DataKit.Csv/DataKit.Csv.csproj" />
+    <ProjectReference Include="../../src/DataKit.Excel/DataKit.Excel.csproj" />
+    <ProjectReference Include="../../src/DataKit.Json/DataKit.Json.csproj" />
+    <ProjectReference Include="../../src/DataKit.Xml/DataKit.Xml.csproj" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)/Microsoft.CSharp.targets" />
+</Project>

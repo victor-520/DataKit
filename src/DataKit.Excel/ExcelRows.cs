@@ -42,7 +42,8 @@ public static class ExcelRows
             reader =>
             {
                 ExcelLayout? layout = null;
-                object? Get(int col) => col <= reader.FieldCount ? reader.GetValue(col - 1) : null;
+                Func<int, object?> get = col =>
+                    col <= reader.FieldCount ? reader.GetValue(col - 1) : null;
                 int row = 0;
                 while (row < (options.EndRow ?? 1048576))
                 {
@@ -78,14 +79,14 @@ public static class ExcelRows
                             options,
                             reader.Name,
                             path,
-                            header: Get,
+                            header: get,
                             last: options.EndColumn
                                 ?? (options.HasHeader ? reader.FieldCount : 16384)
                         );
                         if (options.HasHeader)
                             continue;
                     }
-                    var item = layout.Read(row, Get, () => new T()!);
+                    var item = layout.Read(row, get, () => new T()!);
                     if (item != null && !visit(row, (T)item))
                         break;
                 }

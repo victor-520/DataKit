@@ -166,11 +166,20 @@ internal sealed class ExcelLayout
     /// <returns>转换后的对象或数据行</returns>
     internal object? Read(int row, Func<int, object?> get, Func<object> create)
     {
-        if (
-            options.SkipEmptyRows
-            && !positions.Any(c => c > 0 && get(c) is not (null or DBNull or ""))
-        )
-            return null;
+        if (options.SkipEmptyRows)
+        {
+            bool empty = true;
+            foreach (int column in positions)
+            {
+                if (column > 0 && get(column) is not (null or DBNull or ""))
+                {
+                    empty = false;
+                    break;
+                }
+            }
+            if (empty)
+                return null;
+        }
         var item = create();
         foreach (var map in Maps)
         {

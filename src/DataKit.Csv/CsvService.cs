@@ -270,6 +270,7 @@ public sealed class CsvService : ICsvService
                 : null;
         using var csv = OpenCsv(source.Text ?? reader!, options);
         long row = 0;
+        string[]? fields = null;
         while (await Next(csv, path, row + 1, asyncIO, token).ConfigureAwait(false))
         {
             row++;
@@ -279,7 +280,9 @@ public sealed class CsvService : ICsvService
                 continue;
             }
             layout.CheckWidth(csv.FieldCount, row);
-            yield return layout.Decode<T>(Fields(csv), row);
+            // 行宽已校验，Decode 只读取字段，缓冲区由本次枚举独享。
+            fields ??= new string[csv.FieldCount];
+            yield return layout.Decode<T>(Fields(csv, fields), row);
         }
     }
 
@@ -309,10 +312,11 @@ public sealed class CsvService : ICsvService
     /// 在复用解析缓冲区前复制当前记录
     /// </summary>
     /// <param name="csv">已定位的解析器</param>
+    /// <param name="buffer">可复用的等宽字段数组，标题单独分配</param>
     /// <returns>解引号后的字段</returns>
-    private static string[] Fields(CsvReader csv)
+    private static string[] Fields(CsvReader csv, string[]? buffer = null)
     {
-        var fields = new string[csv.FieldCount];
+        var fields = buffer ?? new string[csv.FieldCount];
         for (int i = 0; i < fields.Length; i++)
             fields[i] = csv.GetString(i);
         return fields;

@@ -168,6 +168,69 @@ public sealed class JsonTests
     #endregion
 
 
+    #region 嵌套历史记录
+    /// <summary>
+    /// 历史接口字段在字典内仍须逐项授权，写出时移除元数据并保留空集合及空元素
+    /// </summary>
+    [Fact]
+    public void BoundaryLegacy()
+    {
+        const string text = """{"组":[{"$type":"Old.Item, Old","old_id":7},null],"空":[]}""";
+        var options = new JsonOptions();
+        Assert.Equal(
+            DataErrorCode.TypeNotAllowed,
+            Assert
+                .Throws<DataKitException>(() =>
+                    JsonData.Deserialize<Dictionary<string, List<IItem?>>>(text, options)
+                )
+                .ErrorCode
+        );
+        options.AllowLegacyType<Item>("Old.Item, Old");
+        var groups = JsonData.Deserialize<Dictionary<string, List<IItem?>>>(text, options)!;
+        Assert.Equal(7, Assert.IsType<Item>(groups["组"][0]).Id);
+        Assert.Null(groups["组"][1]);
+        Assert.Empty(groups["空"]);
+        var clean = JsonData.Serialize(groups, options);
+        Assert.DoesNotContain("$type", clean);
+        var copy = JsonData.Deserialize<Dictionary<string, List<Item?>>>(clean)!;
+        Assert.Equal(7, copy["组"][0]!.Id);
+        Assert.Null(copy["组"][1]);
+        Assert.Empty(copy["空"]);
+    }
+
+    /// <summary>
+    /// 空字典和空字符串分别保留对象与文本形态
+    /// </summary>
+    [Fact]
+    public void BoundaryObjects()
+    {
+        Assert.Equal("{}", JsonData.Serialize(new Dictionary<string, int>()));
+        Assert.Empty(JsonData.Deserialize<Dictionary<string, int>>("{}")!);
+        Assert.Equal("", JsonData.Deserialize<string>(JsonData.Serialize("")));
+    }
+
+    /// <summary>
+    /// 完整文档中的类型错误应指向失败元素，不能沿用上一个已读取的数组索引
+    /// </summary>
+    /// <param name="json">包含非整数元素的数组</param>
+    /// <param name="member">失败元素路径</param>
+    /// <param name="line">失败元素所在行</param>
+    [Theory]
+    [InlineData("""{"items":[1,{}]}""", "items[1]", 1)]
+    [InlineData("{\"items\":[\n{}]}", "items[0]", 2)]
+    [InlineData("{\"items\":[1,2,\n  []]}", "items[2]", 2)]
+    public void BoundaryConversion(string json, string member, int line)
+    {
+        var error = Assert.Throws<DataKitException>(() =>
+            JsonData.Deserialize<Dictionary<string, int[]>>(json)
+        );
+        Assert.Equal(DataErrorCode.DeserializationFailed, error.ErrorCode);
+        Assert.Equal(member, error.Location!.MemberPath);
+        Assert.Equal(line, error.Location.LineNumber);
+        Assert.IsType<JsonReaderException>(error.InnerException);
+    }
+    #endregion
+
     #region 历史兼容
     /// <summary>
     /// 无元数据的旧文件无需授权，兼容 UTF-8 标记和历史别名

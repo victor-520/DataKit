@@ -91,9 +91,11 @@ internal static class JsonCodec
             MaxDepth = options.MaxDepth,
             DateParseHandling = DateParseHandling.None,
         };
+        bool validated = false;
         try
         {
             Validate(json, options, path, token);
+            validated = true;
             var result = serializer.Deserialize<T>(reader);
             token.ThrowIfCancellationRequested();
             return result;
@@ -101,11 +103,13 @@ internal static class JsonCodec
         catch (JsonReaderException ex)
         {
             throw new DataKitException(
-                DataErrorCode.InvalidFormat,
-                "JSON 内容无效。",
+                validated ? DataErrorCode.DeserializationFailed : DataErrorCode.InvalidFormat,
+                validated ? "JSON 无法转换为目标类型。" : "JSON 内容无效。",
                 ex,
                 path,
-                Location(ex.Path, ex.LineNumber, ex.LinePosition)
+                validated
+                    ? ConversionLocation(json, options.MaxDepth, ex, token)
+                    : Location(ex.Path, ex.LineNumber, ex.LinePosition)
             );
         }
         catch (Exception ex)
@@ -123,6 +127,41 @@ internal static class JsonCodec
                 Location(reader.Path, reader.LineNumber, reader.LinePosition)
             );
         }
+    }
+
+    /// <summary>
+    /// 强类型读取可能在更新数组索引前失败，仅在失败时按原行列查找已通过校验的标记
+    /// </summary>
+    /// <param name="json">已校验的原文</param>
+    /// <param name="maxDepth">与校验阶段相同的深度限制</param>
+    /// <param name="error">目标类型读取异常</param>
+    /// <param name="token">取消令牌</param>
+    /// <returns>匹配标记的位置，未匹配时保留引擎报告的位置</returns>
+    private static DataErrorLocation ConversionLocation(
+        string json,
+        int maxDepth,
+        JsonReaderException error,
+        CancellationToken token
+    )
+    {
+        using var reader = new JsonTextReader(new StringReader(json))
+        {
+            MaxDepth = maxDepth,
+            DateParseHandling = DateParseHandling.None,
+        };
+        while (reader.Read())
+        {
+            token.ThrowIfCancellationRequested();
+            if (
+                reader.LineNumber < error.LineNumber
+                || reader.LineNumber == error.LineNumber && reader.LinePosition < error.LinePosition
+            )
+                continue;
+            if (reader.LineNumber == error.LineNumber && reader.LinePosition == error.LinePosition)
+                return Location(reader.Path, error.LineNumber, error.LinePosition);
+            break;
+        }
+        return Location(error.Path, error.LineNumber, error.LinePosition);
     }
 
     /// <summary>

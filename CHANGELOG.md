@@ -2,6 +2,10 @@
 
 ## 未发布
 
+- JSON 校验通过后，目标类型读取失败返回 `DeserializationFailed`。修正数组元素类型不匹配时可能指向前一项的路径。语法错误仍返回 `InvalidFormat`。
+
+- 修复 net472 上 CSV 同步读取取消时可能丢失调用方令牌的问题。调用方可通过 `OperationCanceledException.CancellationToken` 识别本次取消。
+
 - DataKit 聚合包按目标框架引入四个格式包，不附带重复程序集。CSV 记录序列为 null、JSON 深度或 XML 限额非正时，文件写入在打开目标前拒绝请求，避免直接覆盖时截断原件。
 
 - DataKit.Excel 新增 ExcelTemplate，支持 xlsx 模板填充与保留公式、原样式及其他工作表的副本另存，提供合并区域、行列尺寸、基础样式、日期数值格式、冻结及筛选。只保留现有公式缓存，不重算。ExcelData 仍用于数据重建。

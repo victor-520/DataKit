@@ -23,14 +23,107 @@ public sealed class CsvTests : IDisposable
     /// 各用例独占的样本路径
     /// </summary>
     private readonly string path = Path.Combine(
-        Path.GetTempPath(),
-        "datakit-" + Guid.NewGuid().ToString("N") + ".csv"
+        Directory
+            .CreateDirectory(
+                Path.Combine(Path.GetTempPath(), "DataKit-Csv-" + Guid.NewGuid().ToString("N"))
+            )
+            .FullName,
+        "records.csv"
     );
     #endregion
 
     #region Override IDisposable
     /// <inheritdoc />
-    public void Dispose() => File.Delete(path);
+    public void Dispose()
+    {
+        File.Delete(path);
+        Directory.Delete(Path.GetDirectoryName(path)!);
+    }
+    #endregion
+
+    #region 字段边界
+    /// <summary>
+    /// 混合换行、引号、分隔符和空字段在追加后仍保持原始逻辑行
+    /// </summary>
+    /// <param name="delimiter">列分隔符</param>
+    /// <param name="newline">记录行尾</param>
+    [Theory]
+    [InlineData(';', "\r")]
+    [InlineData('\t', "\n")]
+    [InlineData('|', "\r\n")]
+    public void BoundaryFields(char delimiter, string newline)
+    {
+        var options = new CsvOptions
+        {
+            HasHeader = false,
+            Delimiter = delimiter,
+            NewLine = newline,
+            NullToken = "NULL",
+        };
+        string?[] first = { "引\"号" + delimiter, "a\r\nb\nc\rd", null, "", "NULL" };
+        string?[] second = { " ", "\"", "尾" + delimiter, "\\NULL", "" };
+        CsvData.Write(path, new[] { first }, options);
+        CsvData.Append(path, new[] { second }, options);
+        Assert.StartsWith(
+            "\"引\"\"号" + delimiter + "\"" + delimiter + "\"a\r\nb\nc\rd\"",
+            File.ReadAllText(path)
+        );
+        Assert.Equal(new[] { first, second }, CsvData.Read<string?[]>(path, options).ToArray());
+    }
+
+    /// <summary>
+    /// 数据源输出大字段后拒绝访问，安全保存及追加均保留原字节和原异常
+    /// </summary>
+    /// <param name="append">是否追加到原文件</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BoundaryFailure(bool append)
+    {
+        var options = new CsvOptions { Headers = new[] { "H" }, NewLine = "\n" };
+        File.WriteAllText(path, "H\n原件", new UTF8Encoding(true));
+        var before = File.ReadAllBytes(path);
+        var failure = new UnauthorizedAccessException("测试数据源");
+        IEnumerable<string[]> Rows()
+        {
+            yield return new[] { new string('a', 100000) };
+            throw failure;
+        }
+        Assert.Same(
+            failure,
+            Assert.Throws<UnauthorizedAccessException>(() =>
+            {
+                if (append)
+                    CsvData.Append(path, Rows(), options);
+                else
+                    CsvData.Write(path, Rows(), options);
+            })
+        );
+        Assert.Equal(before, File.ReadAllBytes(path));
+        CsvData.Append(path, new[] { new[] { "重试" } }, options);
+        Assert.Equal("H\n原件\n重试\n", File.ReadAllText(path));
+    }
+    #endregion
+
+    #region 同步取消
+    /// <summary>
+    /// 在两次拉取之间取消，异常须保留调用方令牌并释放文件
+    /// </summary>
+    [Fact]
+    public void BoundaryCancellation()
+    {
+        File.WriteAllText(path, "H\n1\n2");
+        using var source = new CancellationTokenSource();
+        using var rows = CsvData.Read<string[]>(path, token: source.Token).GetEnumerator();
+        Assert.True(rows.MoveNext());
+        Assert.Equal("1", Assert.Single(rows.Current));
+        source.Cancel();
+        Assert.Equal(
+            source.Token,
+            Assert.ThrowsAny<OperationCanceledException>(() => rows.MoveNext()).CancellationToken
+        );
+        using var exclusive = File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+    }
     #endregion
 
     #region 记录与表格

@@ -210,8 +210,17 @@ public sealed class CsvService : ICsvService
         var e = rows.GetAsyncEnumerator();
         try
         {
-            while (e.MoveNextAsync().AsTask().GetAwaiter().GetResult())
+            while (true)
+            {
+                // net472 将已取消的 ValueTask 转成 Task 时会丢失原令牌。
+                var next = e.MoveNextAsync();
+                bool found = next.IsCompleted
+                    ? next.GetAwaiter().GetResult()
+                    : next.AsTask().GetAwaiter().GetResult();
+                if (!found)
+                    yield break;
                 yield return e.Current;
+            }
         }
         finally
         {

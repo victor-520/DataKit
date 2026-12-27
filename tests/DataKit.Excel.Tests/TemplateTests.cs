@@ -220,6 +220,44 @@ public sealed class TemplateTests : IDisposable
         using var handle = File.Open(Copy, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
     }
     #endregion
+    #region 多表另存
+    /// <summary>
+    /// 二次另存并修改另一张表后，首表的合并、公式缓存和样式仍完整
+    /// </summary>
+    /// <returns>两次保存和独立回读任务</returns>
+    [Fact]
+    public async Task BoundaryResave()
+    {
+        CreateSample();
+        var original = File.ReadAllBytes(Source);
+        var template = await ExcelTemplate.OpenAsync(Source);
+        var sheet = template.GetSheet("数据");
+        sheet.Merge("A1:C1");
+        sheet.SetStyle(2, 2, new ExcelCellStyle { Bold = true, NumberFormat = "0.0000" });
+        await template.SaveAsAsync(Copy);
+        var next = await ExcelTemplate.OpenAsync(Copy);
+        var other = next.GetSheet("保留");
+        Assert.Equal("00012", other.Values.GetValue(1, 1));
+        const decimal amount = 12345678901234567890.12345678m;
+        other.Values.SetValue(2, 1, amount);
+        var final = Path.Combine(folder, "二次另存.xlsx");
+        await next.SaveAsAsync(final);
+        var saved = await ExcelTemplate.OpenAsync(final);
+        Assert.Equal(amount, saved.GetSheet(2).Values.GetValue<decimal>(2, 1));
+        Assert.Equal("00012", saved.GetSheet(2).Values.GetValue(1, 1));
+        var first = saved.GetSheet(1);
+        Assert.Equal("A1:C1", Assert.Single(first.MergedRanges));
+        Assert.Equal("清单", first.GetEffectiveValue(1, 3));
+        Assert.Equal("A2*2", first.GetFormula(2, 2));
+        Assert.Equal(99, first.Values.GetValue<int>(2, 2));
+        Assert.Equal(original, File.ReadAllBytes(Source));
+        using var before = new ZipArchive(File.OpenRead(Copy));
+        using var after = new ZipArchive(File.OpenRead(final));
+        Assert.Equal(Bytes(before, Part), Bytes(after, Part));
+        Assert.Equal(Bytes(before, "xl/styles.xml"), Bytes(after, "xl/styles.xml"));
+    }
+    #endregion
+
     #region 显示与资源
     /// <summary>
     /// 新工作簿在内存中添加布局，远端样式不能绕过快照预算

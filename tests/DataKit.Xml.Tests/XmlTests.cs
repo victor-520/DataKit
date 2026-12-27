@@ -116,6 +116,40 @@ public sealed class XmlTests
     #endregion
 
 
+    #region 命名空间边界
+    /// <summary>
+    /// 默认命名空间、同名限定属性和空命名空间子节点经过字节流往返后仍可区分
+    /// </summary>
+    /// <returns>字节流读写任务</returns>
+    [Fact]
+    public async Task BoundaryNamespaces()
+    {
+        XNamespace root = "urn:root";
+        XNamespace other = "urn:other";
+        const string value = "汉字<&>\"'\r\n\t";
+        var element = new XElement(
+            root + "r",
+            new XAttribute("id", ""),
+            new XAttribute(other + "id", value),
+            new XElement(root + "v", value),
+            new XElement("v", "")
+        );
+        using var stream = new MemoryStream();
+        stream.WriteByte(42);
+        await XmlData.WriteAsync(stream, element, new() { Indent = false });
+        Assert.Equal(42, stream.ToArray()[0]);
+        stream.Position = 1;
+        var copy = await XmlData.ReadAsync<XElement>(stream);
+        Assert.NotNull(copy);
+        Assert.Equal(root + "r", copy.Name);
+        Assert.Equal("", (string?)copy.Attribute("id"));
+        Assert.Equal(value, (string?)copy.Attribute(other + "id"));
+        Assert.Equal(value, copy.Element(root + "v")!.Value);
+        Assert.Equal("", copy.Element("v")!.Value);
+        Assert.True(stream.CanWrite);
+    }
+    #endregion
+
     #region 格式与限额
     /// <summary>
     /// 不允许空文档、多个根、实体声明和外部子集

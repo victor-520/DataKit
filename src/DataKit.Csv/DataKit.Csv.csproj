@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>$(DataKitFrameworks)</TargetFrameworks>
+    <Description>DataKit CSV 表格读写组件。</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../DataKit.Core/DataKit.Core.csproj" />
+    <PackageReference Include="CsvHelper" />
+  </ItemGroup>
+</Project>

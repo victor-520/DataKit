@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>$(DataKitFrameworks)</TargetFrameworks>
+    <Description>DataKit 公共文件、流、编码与表格映射基础组件。</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DataKit.Core.Tests" />
+    <InternalsVisibleTo Include="DataKit.Csv" />
+    <InternalsVisibleTo Include="DataKit.Excel" />
+    <InternalsVisibleTo Include="DataKit.Json" />
+    <InternalsVisibleTo Include="DataKit.Xml" />
+  </ItemGroup>
+</Project>

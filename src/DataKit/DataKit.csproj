@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>$(DataKitFrameworks)</TargetFrameworks>
+    <Description>聚合 DataKit 的 CSV、JSON、XML 和 Excel 模块。</Description>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../DataKit.Csv/DataKit.Csv.csproj" />
+    <ProjectReference Include="../DataKit.Json/DataKit.Json.csproj" />
+    <ProjectReference Include="../DataKit.Xml/DataKit.Xml.csproj" />
+    <ProjectReference Include="../DataKit.Excel/DataKit.Excel.csproj" />
+  </ItemGroup>
+</Project>

@@ -8,6 +8,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- 显式标记各目标框架的空资产组，程序集由格式包提供。 -->
+    <_DataKitTarget Include="$(TargetFrameworks)" />
+    <Content Include="_._" Pack="true" PackagePath="@(_DataKitTarget->'lib/%(Identity)/')" />
     <ProjectReference Include="../DataKit.Csv/DataKit.Csv.csproj" />
     <ProjectReference Include="../DataKit.Json/DataKit.Json.csproj" />
     <ProjectReference Include="../DataKit.Xml/DataKit.Xml.csproj" />

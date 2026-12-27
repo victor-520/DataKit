@@ -366,11 +366,19 @@ public sealed class CsvService : ICsvService
     /// <typeparam name="T">输入记录</typeparam>
     /// <param name="rows">同步集合</param>
     /// <returns>无预取记录源</returns>
-    private static async IAsyncEnumerable<T> Sequence<T>(IEnumerable<T> rows)
+    private static IAsyncEnumerable<T> Sequence<T>(IEnumerable<T> rows)
     {
-        await Task.CompletedTask.ConfigureAwait(false);
-        foreach (var item in rows ?? throw new ArgumentNullException(nameof(rows)))
-            yield return item;
+        // 在打开覆盖目标前检查引用，仅将枚举推迟到写入时。
+        if (rows == null)
+            throw new ArgumentNullException(nameof(rows));
+        return Enumerate();
+
+        async IAsyncEnumerable<T> Enumerate()
+        {
+            await Task.CompletedTask.ConfigureAwait(false);
+            foreach (var item in rows)
+                yield return item;
+        }
     }
 
     /// <summary>

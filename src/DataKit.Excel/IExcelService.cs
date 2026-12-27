@@ -31,7 +31,7 @@ public interface IExcelService
     /// </summary>
     /// <param name="path">文件路径</param>
     /// <param name="token">取消令牌</param>
-    /// <returns>不持有外部资源的工作簿任务</returns>
+    /// <returns>读取完成后得到的工作簿快照，不持有文件句柄</returns>
     /// <exception cref="DataKit.Core.DataKitException">格式、工作表或资源限额错误</exception>
     Task<ExcelWorkbook> OpenAsync(string path, CancellationToken token = default);
 
@@ -51,7 +51,7 @@ public interface IExcelService
     /// <param name="stream">从当前位置访问的流</param>
     /// <param name="leaveOpen">默认保持打开，传 false 时即使失败也关闭</param>
     /// <param name="token">取消令牌</param>
-    /// <returns>不持有外部资源的工作簿任务</returns>
+    /// <returns>读取完成后得到的工作簿快照，不依赖输入流</returns>
     /// <exception cref="DataKit.Core.DataKitException">格式、工作表或资源限额错误</exception>
     Task<ExcelWorkbook> OpenAsync(
         Stream stream,

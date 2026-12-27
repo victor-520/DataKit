@@ -293,7 +293,7 @@ public sealed class CsvTests : IDisposable
     }
 
     /// <summary>
-    /// 映射配置无效时拒绝访问目标
+    /// 映射配置无效或记录序列为 null 时不得创建或截断目标
     /// </summary>
     [Fact]
     public void InvalidOptions()
@@ -309,6 +309,13 @@ public sealed class CsvTests : IDisposable
             CsvData.Write(path, new[] { new Sample() }, new() { Delimiter = '"' })
         );
         Assert.False(File.Exists(path));
+        IEnumerable<Sample> missing = null!;
+        Assert.Throws<ArgumentNullException>(() => CsvData.Append(path, missing));
+        Assert.False(File.Exists(path));
+        File.WriteAllText(path, "原件");
+        var options = new CsvOptions { Save = new() { Mode = Core.IO.FileSaveMode.Overwrite } };
+        Assert.Throws<ArgumentNullException>(() => CsvData.Write(path, missing, options));
+        Assert.Equal("原件", File.ReadAllText(path));
     }
 
     /// <summary>

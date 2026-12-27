@@ -8,9 +8,7 @@ using DataKit.Core;
 
 namespace DataKit.Excel;
 
-/// <summary>
-/// 在内存工作表上进行矩形区域读写
-/// </summary>
+/// <remarks>区域读写使用从 1 开始的行列坐标，列映射索引从 0 开始</remarks>
 public sealed partial class ExcelWorksheet
 {
     #region 区域导入

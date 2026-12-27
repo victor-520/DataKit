@@ -7,9 +7,7 @@ using static DataKit.Excel.ExcelTemplate;
 
 namespace DataKit.Excel;
 
-/// <summary>
-/// 模板布局和显示设置
-/// </summary>
+/// <remarks>布局和显示设置随模板另存，不改变单元格的原始值</remarks>
 public sealed partial class ExcelTemplateSheet
 {
     #region Field

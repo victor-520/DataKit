@@ -66,7 +66,7 @@ public interface IXmlService
     /// <param name="path">文件路径，父目录须存在</param>
     /// <param name="options">为空时采用默认策略</param>
     /// <param name="token">在转换边界、扫描及 I/O 时检查的取消令牌</param>
-    /// <returns>表示操作完成的任务，结果可为 null</returns>
+    /// <returns>还原的对象或文档，可为 null</returns>
     /// <exception cref="DataKit.Core.DataKitException">格式、编码、限额或对象映射错误</exception>
     Task<T?> ReadAsync<T>(
         string path,
@@ -103,7 +103,7 @@ public interface IXmlService
     T? Read<T>(Stream stream, XmlOptions? options = null, CancellationToken token = default);
 
     /// <summary>
-    /// 写入流的当前位置，保留流打开
+    /// 从当前位置写入，保持流打开，不截断旧尾部
     /// </summary>
     /// <typeparam name="T">可信的 XmlSerializer 模型、XDocument 或 XElement</typeparam>
     /// <param name="stream">调用方持有的流</param>
@@ -125,7 +125,7 @@ public interface IXmlService
     /// <param name="stream">调用方持有的流</param>
     /// <param name="options">为空时采用默认策略</param>
     /// <param name="token">在转换边界、扫描及 I/O 时检查的取消令牌</param>
-    /// <returns>表示操作完成的任务，结果可为 null</returns>
+    /// <returns>还原的对象或文档，可为 null</returns>
     /// <exception cref="DataKit.Core.DataKitException">格式、编码、限额或对象映射错误</exception>
     Task<T?> ReadAsync<T>(
         Stream stream,
@@ -134,7 +134,7 @@ public interface IXmlService
     );
 
     /// <summary>
-    /// 异步写入流的当前位置，保留流打开
+    /// 异步从当前位置写入，保持流打开，不截断旧尾部
     /// </summary>
     /// <typeparam name="T">可信的 XmlSerializer 模型、XDocument 或 XElement</typeparam>
     /// <param name="stream">调用方持有的流</param>

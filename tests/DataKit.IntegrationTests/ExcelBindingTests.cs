@@ -3,6 +3,8 @@ using System.IO;
 using DataKit.Core.Tabular;
 using DataKit.Csv;
 using DataKit.Excel;
+using DataKit.Json;
+using DataKit.Xml;
 using Xunit;
 
 namespace DataKit.IntegrationTests;
@@ -28,7 +30,7 @@ public sealed class ExcelBindingTests
     }
 
     /// <summary>
-    /// 同一列配置在聚合引用下依次通过 CSV 和 Excel 引擎
+    /// 通过 CSV 和 Excel 共享列配置，再经 JSON 和 XML 往返验证编号与精度
     /// </summary>
     [Fact]
     public void SharedColumns()
@@ -57,6 +59,10 @@ public sealed class ExcelBindingTests
             options.HasHeader = false;
             options.StartRow = 2;
             var axis = Assert.Single(sheet.ReadList<AxisRow>(options));
+            var json = new JsonService().Deserialize<AxisRow>(JsonData.Serialize(axis));
+            Assert.NotNull(json);
+            axis = XmlData.Deserialize<AxisRow>(new XmlService().Serialize(json));
+            Assert.NotNull(axis);
             Assert.Equal("0001", axis.Id);
             Assert.Equal(1.2345678901234567, axis.Pitch);
         }

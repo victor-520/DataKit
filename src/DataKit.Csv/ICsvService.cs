@@ -61,7 +61,7 @@ public interface ICsvService
     /// <param name="schema">可选列架构，仅克隆结构</param>
     /// <param name="options">格式与映射约定，缺省使用默认值</param>
     /// <param name="token">操作或枚举期间的取消令牌</param>
-    /// <returns>独立数据表任务</returns>
+    /// <returns>读取完成后得到的独立数据表</returns>
     Task<DataTable> ReadTableAsync(
         CsvInput source,
         DataTable? schema = null,
@@ -74,7 +74,7 @@ public interface ICsvService
     /// </summary>
     /// <typeparam name="T">记录类型，读取对象需公共无参构造函数</typeparam>
     /// <param name="target">路径、流或文本输出，外部对象保持打开</param>
-    /// <param name="rows">非空记录序列</param>
+    /// <param name="rows">记录序列，允许空集合，不能为 null</param>
     /// <param name="options">格式与映射约定，缺省使用默认值</param>
     /// <param name="token">操作或枚举期间的取消令牌</param>
     void Write<T>(
@@ -89,7 +89,7 @@ public interface ICsvService
     /// </summary>
     /// <typeparam name="T">记录类型，读取对象需公共无参构造函数</typeparam>
     /// <param name="target">路径、流或文本输出，外部对象保持打开</param>
-    /// <param name="rows">非空记录序列</param>
+    /// <param name="rows">记录序列，允许空集合，不能为 null</param>
     /// <param name="options">格式与映射约定，缺省使用默认值</param>
     /// <param name="token">操作或枚举期间的取消令牌</param>
     /// <returns>写入完成任务</returns>
@@ -105,7 +105,7 @@ public interface ICsvService
     /// </summary>
     /// <typeparam name="T">记录类型，读取对象需公共无参构造函数</typeparam>
     /// <param name="target">路径、流或文本输出，外部对象保持打开</param>
-    /// <param name="rows">非空记录序列</param>
+    /// <param name="rows">记录序列，允许空集合，不能为 null</param>
     /// <param name="options">格式与映射约定，缺省使用默认值</param>
     /// <param name="token">操作或枚举期间的取消令牌</param>
     /// <returns>写入完成任务</returns>
@@ -150,7 +150,7 @@ public interface ICsvService
     /// </summary>
     /// <typeparam name="T">记录类型，读取对象需公共无参构造函数</typeparam>
     /// <param name="path">需追加的文件路径</param>
-    /// <param name="rows">非空记录序列</param>
+    /// <param name="rows">记录序列，允许空集合，不能为 null</param>
     /// <param name="options">格式与映射约定，缺省使用默认值</param>
     /// <param name="token">操作或枚举期间的取消令牌</param>
     void Append<T>(
@@ -165,7 +165,7 @@ public interface ICsvService
     /// </summary>
     /// <typeparam name="T">记录类型，读取对象需公共无参构造函数</typeparam>
     /// <param name="path">需追加的文件路径</param>
-    /// <param name="rows">非空记录序列</param>
+    /// <param name="rows">记录序列，允许空集合，不能为 null</param>
     /// <param name="options">格式与映射约定，缺省使用默认值</param>
     /// <param name="token">操作或枚举期间的取消令牌</param>
     /// <returns>写入完成任务</returns>
@@ -181,7 +181,7 @@ public interface ICsvService
     /// </summary>
     /// <typeparam name="T">记录类型，读取对象需公共无参构造函数</typeparam>
     /// <param name="path">需追加的文件路径</param>
-    /// <param name="rows">非空记录序列</param>
+    /// <param name="rows">记录序列，允许空集合，不能为 null</param>
     /// <param name="options">格式与映射约定，缺省使用默认值</param>
     /// <param name="token">操作或枚举期间的取消令牌</param>
     /// <returns>写入完成任务</returns>

@@ -323,6 +323,18 @@ public sealed class XmlTests
         {
             XmlData.Write(path, 1);
             var original = File.ReadAllBytes(path);
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+                XmlData.WriteAsync(
+                    path,
+                    2,
+                    new()
+                    {
+                        MaxCharacters = 0,
+                        Save = new() { Mode = FileSaveMode.Overwrite },
+                    }
+                )
+            );
+            Assert.Equal(original, File.ReadAllBytes(path));
             var failure = await Assert.ThrowsAsync<DataKitException>(() =>
                 XmlData.WriteAsync(path, "bad\0")
             );

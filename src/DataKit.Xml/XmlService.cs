@@ -69,13 +69,17 @@ public sealed class XmlService : IXmlService
         T value,
         XmlOptions? options = null,
         CancellationToken token = default
-    ) =>
-        DataFile.SaveAsync(
+    )
+    {
+        options ??= new();
+        XmlCodec.Validate(options);
+        return DataFile.SaveAsync(
             path,
-            (target, ct) => WriteValue(target, value, options ?? new(), path, ct),
-            options?.Save,
+            (target, ct) => WriteValue(target, value, options, path, ct),
+            options.Save,
             token
         );
+    }
 
     /// <inheritdoc />
     public T? Read<T>(

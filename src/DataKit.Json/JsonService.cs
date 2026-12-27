@@ -74,13 +74,18 @@ public sealed class JsonService : IJsonService
         T value,
         JsonOptions? options = null,
         CancellationToken token = default
-    ) =>
-        DataFile.SaveAsync(
+    )
+    {
+        // 直接覆盖会在序列化前截断文件，先拒绝无效限额。
+        if (options?.MaxDepth <= 0)
+            throw new ArgumentOutOfRangeException(nameof(options.MaxDepth));
+        return DataFile.SaveAsync(
             path,
             (target, ct) => WriteValue(target, value, options, path, ct),
             options?.Save,
             token
         );
+    }
 
     /// <inheritdoc />
     public T? Read<T>(

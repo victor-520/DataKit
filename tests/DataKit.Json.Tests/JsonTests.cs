@@ -357,6 +357,17 @@ public sealed class JsonTests
             Assert.Equal(DataErrorCode.InvalidFormat, error.ErrorCode);
             JsonData.Write(path, 1);
             await JsonData.WriteAsync(path, 2);
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+                JsonData.WriteAsync(
+                    path,
+                    3,
+                    new()
+                    {
+                        MaxDepth = 0,
+                        Save = new() { Mode = FileSaveMode.Overwrite },
+                    }
+                )
+            );
             Assert.Equal(2, await JsonData.ReadAsync<int>(path));
             Assert.Equal(new byte[] { 50 }, File.ReadAllBytes(path));
             Assert.Throws<IOException>(() =>

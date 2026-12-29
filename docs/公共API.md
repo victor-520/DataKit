@@ -1,12 +1,63 @@
 # DataKit 1.0.0 公共 API 审查清单
 
-[使用指南](使用指南.md)提供可组合的调用示例。P13 复查 `1.0.0-local.p12.1`，两个框架的公开类型和成员数与下表一致，详见[发布评估](P13发布审查.md)。
+P14 的 Release 程序集在 net472 和 net8.0 上均提供 **35 个类型、291 个成员**。与 [P13 复查的 P12 包](P13发布审查.md)相比，仅 Core 增加 2 个类型、15 个成员。下表列出当前源码，旧包不含结果模型。详见[验证记录](阶段进度.md#p14-公共-api-与操作结果)。
 
-P8 从 1.0.0-alpha.1 的 Release 程序集提取 33 个公开类型和 276 个公开成员。net472 与 net8.0 的签名清单相同。此快照供 1.0.0 评审，尚未冻结。验证范围及调用约束见[阶段记录](阶段进度.md#p8-聚合包与公共-api-审查)。
+## 选择调用方式
+
+原调用继续抛出异常。需要按错误码分支时，在操作外围使用 `DataResult.Run` 或 `RunAsync`。两者都接受静态方法或已注入的服务。下例假定已导入 `System`、`DataKit.Core` 和 `DataKit.Json`，并准备好路径和取消令牌。
+
+~~~csharp
+// 原调用。由调用层捕获文件异常或 DataKitException。
+var value = await JsonData.ReadAsync<int>(path, token: token);
+~~~
+
+~~~csharp
+// 可选结果模式。注入 IJsonService 时把 JsonData 换成服务变量即可。
+var result = await DataResult.RunAsync(() => JsonData.ReadAsync<int>(path, token: token), path);
+if (result.IsSuccess)
+    Console.WriteLine(result.Value); // 0 也是成功
+else
+    Console.WriteLine(result.ErrorCode);
+~~~
+
+### 常用操作
+
+下表各行独立使用，省略格式命名空间、对象模型和输入准备。集合示例需导入 System.Linq。路径写入沿用原保存策略。
+
+| 场景 | 调用 |
+| --- | --- |
+| CSV 对象集合 | `DataResult.Run(() => CsvData.Write(path, rows), path)` 和 `DataResult.Run(() => CsvData.Read<Row>(path).ToList(), path)` |
+| CSV 追加 | `DataResult.Run(() => CsvData.Append(path, rows), path)` 或 `await DataResult.RunAsync(() => CsvData.AppendAsync(path, rows, token: token), path)` |
+| CSV DataTable | `DataResult.Run(() => CsvData.ReadTable(path), path)` 和 `DataResult.Run(() => CsvData.WriteTable(path, table), path)` |
+| JSON、XML 配置 | `DataResult.Run(() => JsonData.Write(path, config), path)` 和 `DataResult.Run(() => JsonData.Read<Config>(path), path)`，XML 换用 XmlData |
+| 纯文本转换 | `DataResult.Run(() => JsonData.Serialize(config))` 和 `DataResult.Run(() => XmlData.Deserialize<Config>(xml))` |
+| Excel 表格 | `DataResult.Run(() => ExcelData.Open(path).GetSheet(1).ReadTable(), path)`。写入时先用 `ExcelData.Create()` 创建 book，再用 `DataResult.Run(() => { book.AddSheet("明细").WriteTable(table); ExcelData.Save(path, book); }, path)` |
+
+CSV 的 Read 和 ReadAsync 延迟读取。只返回枚举器时，成功仅代表创建了序列。小文件可在委托内收集完整列表，大文件在委托内逐行处理，已产生的业务副作用不会回滚。
+
+~~~csharp
+// csv 为 ICsvService，Row 为调用方模型。
+var imported = await DataResult.RunAsync(async () =>
+{
+    var rows = new System.Collections.Generic.List<Row>();
+    await foreach (var row in csv.ReadAsync<Row>(path, token: token))
+        rows.Add(row);
+    return rows;
+}, path);
+~~~
+
+### 结果与兼容性
+
+- 成功时 IsSuccess 为 true，Message 为空字符串，ErrorCode、Exception、FilePath 和 Location 为空。Value 保留合法 null、默认值或空集合。失败时 Value 为 default，必须先判断 IsSuccess。无返回值的操作只提供 DataResult。
+- 失败保留捕获到的异常对象、消息和异常链。位置来自 DataKitException。路径优先取数据异常路径或 FileNotFoundException.FileName，再取可选 filePath。路径参数只用于诊断。错误分类见[异常处理](异常与常见问题.md)。
+- 令牌直接传给原操作。取消仍抛出 OperationCanceledException。Run 用于同步调用，拒绝声明为 Task 的返回类型。异步调用请传入返回 Task 的委托，避免 async void。
+- 旧接口、重载、参数名、默认值和枚举值均保留。穷举 DataErrorCode 的调用方应补齐文件类分支或设置默认分支。使用新增类型时须引用包含 P14 的 Core，注意同名类型的命名空间冲突。
+
+## 包与签名
 
 | 包 | 类型 | 成员 | 调用入口 |
 | --- | ---: | ---: | --- |
-| DataKit.Core | 7 | 40 | 列映射、编码和保存策略、错误分类与位置 |
+| DataKit.Core | 9 | 55 | 列映射、编码和保存策略、错误分类、位置与操作结果 |
 | DataKit.Csv | 7 | 65 | CsvData、ICsvService |
 | DataKit.Excel | 10 | 87 | ExcelData、IExcelService、ExcelRows、ExcelTemplate |
 | DataKit.Json | 5 | 44 | JsonData、IJsonSerializer、IJsonService |
@@ -20,13 +71,17 @@ P8 从 1.0.0-alpha.1 的 Release 程序集提取 33 个公开类型和 276 个�
 ~~~csharp
 public enum DataKit.Core.DataErrorCode
 {
+    AccessDenied = 6003,
     ColumnMismatch = 2003,
     ConversionFailed = 2004,
     DeserializationFailed = 3002,
     DuplicateColumn = 2002,
+    FileInUse = 6002,
+    FileNotFound = 6001,
     InvalidEncoding = 1003,
     InvalidFormat = 1001,
     InvalidSheet = 4002,
+    IoFailed = 6004,
     MissingColumn = 2001,
     ResourceLimitExceeded = 5001,
     SaveFailed = 5002,
@@ -54,6 +109,25 @@ public sealed class DataKit.Core.DataKitException : System.Exception
     public DataKit.Core.DataErrorLocation? Location { get; }
     public DataKitException(DataKit.Core.DataErrorCode errorCode, string message, System.Exception? innerException = null, string? filePath = null, DataKit.Core.DataErrorLocation? location = null);
     public string? FilePath { get; }
+}
+
+public class DataKit.Core.DataResult
+{
+    public DataKit.Core.DataErrorCode? ErrorCode { get; }
+    public System.Exception? Exception { get; }
+    public string? FilePath { get; }
+    public bool IsSuccess { get; }
+    public DataKit.Core.DataErrorLocation? Location { get; }
+    public string Message { get; }
+    public static DataKit.Core.DataResult Run(System.Action operation, string? filePath = null);
+    public static DataKit.Core.DataResult<T> Run<T>(System.Func<T> operation, string? filePath = null);
+    public static System.Threading.Tasks.Task<DataKit.Core.DataResult> RunAsync(System.Func<System.Threading.Tasks.Task> operation, string? filePath = null);
+    public static System.Threading.Tasks.Task<DataKit.Core.DataResult<T>> RunAsync<T>(System.Func<System.Threading.Tasks.Task<T>> operation, string? filePath = null);
+}
+
+public sealed class DataKit.Core.DataResult<T> : DataKit.Core.DataResult
+{
+    public T? Value { get; }
 }
 
 public enum DataKit.Core.IO.FileSaveMode

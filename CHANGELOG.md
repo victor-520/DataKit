@@ -22,6 +22,8 @@
 
 ### 新增能力
 
+- DataKit.Core 增加 [DataResult 与 DataResult<T>](docs/公共API.md#选择调用方式)，可通过 Run 和 RunAsync 获取操作结果。新增 FileNotFound、FileInUse、AccessDenied 和 IoFailed 四个错误码。原接口继续抛出异常，取消仍沿用 .NET 语义。P12 留存包不含此功能。
+
 - DataKit.Excel 新增 ExcelTemplate，支持 xlsx 模板填充与保留公式、原样式及其他工作表的副本另存，提供合并区域、行列尺寸、基础样式、日期数值格式、冻结及筛选。只保留现有公式缓存，不重算。ExcelData 仍用于数据重建。
 - DataKit.Excel 支持对象列表与 DataTable 分表读写、自定义列与转换、范围更新、追加及带字段坐标的错误定位。新增 ExcelRows 单表逐行读写，可提前结束读取，导出仍缓冲压缩结果。
 - DataKit.Excel 新增 xls、xlsx 数据读取与 xlsx 安全保存，支持按名称或序号选表、单元格类型转换及空白范围判断。仅导出数据，公式只读取已有缓存，不重算。

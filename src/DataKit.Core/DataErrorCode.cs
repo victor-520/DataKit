@@ -1,7 +1,7 @@
 namespace DataKit.Core;
 
 /// <summary>
-/// 数据处理错误的稳定分类，文件访问和取消沿用框架异常
+/// 数据处理错误的稳定分类，原有文件接口仍抛出框架异常
 /// </summary>
 public enum DataErrorCode
 {
@@ -79,4 +79,24 @@ public enum DataErrorCode
     /// 数据保存失败
     /// </summary>
     SaveFailed = 5002,
+
+    /// <summary>
+    /// 找不到文件或所在目录
+    /// </summary>
+    FileNotFound = 6001,
+
+    /// <summary>
+    /// 文件共享或锁定冲突
+    /// </summary>
+    FileInUse = 6002,
+
+    /// <summary>
+    /// 文件访问被拒绝
+    /// </summary>
+    AccessDenied = 6003,
+
+    /// <summary>
+    /// 其他输入输出错误
+    /// </summary>
+    IoFailed = 6004,
 }

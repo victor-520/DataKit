@@ -31,6 +31,21 @@ public sealed class ExcelTemplate
         "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
     /// <summary>
+    /// 跟踪命名区域变更，未修改时仍复制原工作簿部件
+    /// </summary>
+    private readonly XElement workbook;
+
+    /// <summary>
+    /// 仅在占位符引用共享字符串时检查富文本分段
+    /// </summary>
+    private readonly Lazy<HashSet<int>> richStrings;
+
+    /// <summary>
+    /// 仅允许本次明确注册的一维区域作为列表来源
+    /// </summary>
+    private readonly HashSet<string> listNames = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// 未编辑部件的原始来源
     /// </summary>
     private readonly byte[] source;
@@ -90,7 +105,23 @@ public sealed class ExcelTemplate
             )
         )
             throw new InvalidDataException("不支持重复部件或已签名工作簿。");
-        var root = ReadPart(zip, "xl/workbook.xml", "workbook");
+        var types = ReadPart(zip, "[Content_Types].xml", "Types");
+        if (
+            types
+                .Elements()
+                .Any(e =>
+                    ((string?)e.Attribute("ContentType") ?? "").IndexOf(
+                        "macroEnabled",
+                        StringComparison.OrdinalIgnoreCase
+                    ) >= 0
+                    || ((string?)e.Attribute("ContentType") ?? "").IndexOf(
+                        "vbaProject",
+                        StringComparison.OrdinalIgnoreCase
+                    ) >= 0
+                )
+        )
+            throw new InvalidDataException("不支持编辑宏工作簿。");
+        var root = workbook = Load("xl/workbook.xml", "workbook");
         Date1904 = (bool?)root.Element(X + "workbookPr")?.Attribute("date1904") ?? false;
         var rels = ReadPart(zip, "xl/_rels/workbook.xml.rels", "Relationships")
             .Elements()
@@ -108,6 +139,19 @@ public sealed class ExcelTemplate
         }
         if (paths.Count != book.SheetCount || book.Sheets.Any(s => !paths.ContainsKey(s.Name)))
             throw new InvalidDataException("工作表清单不匹配。");
+        richStrings = new Lazy<HashSet<int>>(() =>
+        {
+            var link = rels.Values.Single(e =>
+                (string?)e.Attribute("Type") == Relations.NamespaceName + "/sharedStrings"
+            );
+            var strings = Load(Target(link), "sst").Elements(X + "si");
+            return new HashSet<int>(
+                strings
+                    .Select((entry, index) => (entry, index))
+                    .Where(p => p.entry.Element(X + "r") != null)
+                    .Select(p => p.index)
+            );
+        });
         var style = rels.Values.SingleOrDefault(e =>
             (string?)e.Attribute("Type") == Relations.NamespaceName + "/styles"
         );
@@ -171,6 +215,77 @@ public sealed class ExcelTemplate
             .ConfigureAwait(false);
         return template!;
     }
+
+    /// <summary>
+    /// 注册工作簿级绝对区域，拒绝与全局或局部名称冲突
+    /// </summary>
+    /// <param name="name">区域名称</param>
+    /// <param name="sheetName">来源工作表名</param>
+    /// <param name="reference">包含首尾的 A1 区域</param>
+    public void DefineRange(string name, string sheetName, string reference)
+    {
+        if (
+            name == null
+            || !System.Text.RegularExpressions.Regex.IsMatch(
+                name,
+                @"\A[\p{L}_][\p{L}0-9_]{0,254}\z"
+            )
+            || System.Text.RegularExpressions.Regex.IsMatch(
+                name,
+                @"\A(?:[A-Za-z]{1,3}[0-9]+|[Rr][0-9]*[Cc][0-9]*|[RrCc]|[Tt][Rr][Uu][Ee]|[Ff][Aa][Ll][Ss][Ee])\z"
+            )
+            || name.StartsWith("_xl", StringComparison.OrdinalIgnoreCase)
+        )
+            throw new ArgumentException("名称无效或可能与引用混淆。", nameof(name));
+        var sheet = book.GetSheet(sheetName).Name;
+        var area = ExcelTemplateSheet.Range(reference);
+        var names = workbook.Element(X + "definedNames");
+        if (
+            names
+                ?.Elements(X + "definedName")
+                .Any(e =>
+                    string.Equals(
+                        (string?)e.Attribute("name"),
+                        name,
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                ) == true
+        )
+            throw new ArgumentException("已存在同名区域。", nameof(name));
+        if ((bool?)workbook.Element(X + "workbookProtection")?.Attribute("lockStructure") == true)
+            throw new InvalidOperationException("工作簿结构已锁定。");
+        if (names == null)
+        {
+            names = new XElement(X + "definedNames");
+            var previous = workbook
+                .Elements()
+                .Last(e =>
+                    e.Name == X + "sheets"
+                    || e.Name == X + "functionGroups"
+                    || e.Name == X + "externalReferences"
+                );
+            previous.AddAfterSelf(names);
+        }
+        names.Add(
+            new XElement(
+                X + "definedName",
+                new XAttribute("name", name),
+                "'" + sheet.Replace("'", "''") + "'!" + ExcelTemplateSheet.Absolute(reference)
+            )
+        );
+        if (area.Top == area.Bottom || area.Left == area.Right)
+            listNames.Add(name);
+    }
+
+    /// <summary>
+    /// 阻止模板内未审查的公式名称进入新增验证表达式
+    /// </summary>
+    /// <param name="name">区域名称</param>
+    /// <returns>已注册的名称</returns>
+    internal string ListName(string name) =>
+        listNames.Contains(name)
+            ? name
+            : throw new ArgumentException("需先注册一维命名区域。", nameof(name));
 
     /// <summary>
     /// 按工作表顺序打开编辑器
@@ -261,6 +376,18 @@ public sealed class ExcelTemplate
     #endregion
     #region 部件定位
     /// <summary>
+    /// 判断占位符是否带有无法逐段保留的字符样式
+    /// </summary>
+    /// <param name="cell">待检查的单元格节点</param>
+    /// <returns>是否含富文本分段</returns>
+    internal bool IsRichText(XElement cell) =>
+        cell.Descendants(X + "r").Any()
+        || (
+            (string?)cell.Attribute("t") == "s"
+            && richStrings.Value.Contains((int)cell.Element(X + "v")!)
+        );
+
+    /// <summary>
     /// 解析工作簿内相对或绝对关系
     /// </summary>
     /// <param name="rel">包内关系</param>
@@ -312,7 +439,10 @@ public sealed class ExcelTemplate
             }
         );
         var root = XElement.Load(reader, LoadOptions.PreserveWhitespace);
-        if (root.Name.LocalName != kind || (kind != "Relationships" && root.Name.Namespace != X))
+        if (
+            root.Name.LocalName != kind
+            || (kind is not ("Relationships" or "Types") && root.Name.Namespace != X)
+        )
             throw new InvalidDataException("不支持该工作簿部件。");
         return root;
     }

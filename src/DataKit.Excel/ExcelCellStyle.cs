@@ -42,6 +42,16 @@ public sealed class ExcelCellStyle
     public string? HorizontalAlignment { get; set; }
 
     /// <summary>
+    /// 垂直对齐方式，支持 top、center、bottom
+    /// </summary>
+    public string? VerticalAlignment { get; set; }
+
+    /// <summary>
+    /// 是否自动换行，null 保留原设置
+    /// </summary>
+    public bool? WrapText { get; set; }
+
+    /// <summary>
     /// Excel 日期或数值显示格式，不转换文本
     /// </summary>
     public string? NumberFormat { get; set; }

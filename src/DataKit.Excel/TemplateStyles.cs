@@ -117,9 +117,15 @@ internal sealed class TemplateStyles
             xf.SetAttributeValue("borderId", Index(root.Element(X + "borders")!, border));
             xf.SetAttributeValue("applyBorder", 1);
         }
-        if (style.HorizontalAlignment is string align)
+        if (
+            style.HorizontalAlignment != null
+            || style.VerticalAlignment != null
+            || style.WrapText != null
+        )
         {
-            if (align is not ("left" or "center" or "right"))
+            if (style.VerticalAlignment is not (null or "top" or "center" or "bottom"))
+                throw new ArgumentException("垂直对齐方式无效。");
+            if (style.HorizontalAlignment is not (null or "left" or "center" or "right"))
                 throw new ArgumentException("水平对齐方式无效。");
             var alignment = xf.Element(X + "alignment");
             if (alignment == null)
@@ -127,7 +133,12 @@ internal sealed class TemplateStyles
                 alignment = new XElement(X + "alignment");
                 xf.AddFirst(alignment);
             }
-            alignment.SetAttributeValue("horizontal", align);
+            if (style.HorizontalAlignment is string align)
+                alignment.SetAttributeValue("horizontal", align);
+            if (style.VerticalAlignment is string vertical)
+                alignment.SetAttributeValue("vertical", vertical);
+            if (style.WrapText is bool wrap)
+                alignment.SetAttributeValue("wrapText", wrap);
             xf.SetAttributeValue("applyAlignment", 1);
         }
         if (style.NumberFormat is string format)

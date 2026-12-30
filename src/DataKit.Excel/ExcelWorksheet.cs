@@ -27,6 +27,11 @@ public sealed partial class ExcelWorksheet
 
     #region Prop
     /// <summary>
+    /// 模板模式下预检目标位置，快照模式无需检查
+    /// </summary>
+    internal Action<int, int>? CheckTemplateTarget { get; set; }
+
+    /// <summary>
     /// 模板工作表在更新快照之前同步校验并修改对应的 XML
     /// </summary>
     internal Action<int, int, object?>? WriteTemplateCell { get; set; }
@@ -64,6 +69,82 @@ public sealed partial class ExcelWorksheet
     #endregion
 
     #region 单元格读写
+    /// <summary>
+    /// 按大写 A1 地址读取单元格，空格返回 null
+    /// </summary>
+    /// <param name="address">大写相对 A1 地址</param>
+    /// <returns>原始值或 null</returns>
+    public object? GetValue(string address)
+    {
+        var p = ExcelTemplateSheet.Parse(address);
+        return GetValue(p.Row, p.Column);
+    }
+
+    /// <summary>
+    /// 按大写 A1 地址写入，null 或空串清空单元格
+    /// </summary>
+    /// <param name="address">大写相对 A1 地址</param>
+    /// <param name="value">待写入的标量或空值</param>
+    public void SetValue(string address, object? value)
+    {
+        var p = ExcelTemplateSheet.Parse(address);
+        SetValue(p.Row, p.Column, value);
+    }
+
+    /// <summary>
+    /// 读取包含首尾的矩形区域，返回从零开始的行列数组
+    /// </summary>
+    /// <param name="reference">包含首尾的 A1 区域</param>
+    /// <returns>按行列排列的值快照</returns>
+    public object?[,] ReadRange(string reference)
+    {
+        var r = ExcelTemplateSheet.Range(reference);
+        int height = r.Bottom - r.Top + 1,
+            width = r.Right - r.Left + 1;
+        ExcelCodec.CheckLimit((long)height * width, ExcelCodec.MaxCells);
+        var result = new object?[height, width];
+        for (int i = 0; i < height; i++)
+        for (int j = 0; j < width; j++)
+            result[i, j] = GetValue(r.Top + i, r.Left + j);
+        return result;
+    }
+
+    /// <summary>
+    /// 从左上角 A1 地址写入二维数组，先检查边界、值类型及模板保护
+    /// </summary>
+    /// <param name="start">左上角 A1 地址</param>
+    /// <param name="values">以零为起点的行列数组</param>
+    public void WriteRange(string start, object?[,] values)
+    {
+        var p = ExcelTemplateSheet.Parse(start);
+        if (values == null)
+            throw new ArgumentNullException(nameof(values));
+        ExcelCodec.CheckLimit(values.LongLength, ExcelCodec.MaxCells);
+        if (values.Length == 0)
+            return;
+        Validate(p.Row + values.GetLength(0) - 1, p.Column + values.GetLength(1) - 1);
+        for (int i = 0; i < values.GetLength(0); i++)
+        for (int j = 0; j < values.GetLength(1); j++)
+        {
+            if (values[i, j] is object value)
+                ValidateValue(value);
+            CheckTemplateTarget?.Invoke(p.Row + i, p.Column + j);
+        }
+        for (int i = 0; i < values.GetLength(0); i++)
+        for (int j = 0; j < values.GetLength(1); j++)
+            SetValue(p.Row + i, p.Column + j, values[i, j]);
+    }
+
+    /// <summary>
+    /// 复制稀疏快照中的值，避免扫描空白区域
+    /// </summary>
+    /// <param name="target">新建的空快照</param>
+    internal void CopyValuesTo(ExcelWorksheet target)
+    {
+        foreach (var pair in cells)
+            target.cells.Add(pair.Key, pair.Value);
+    }
+
     /// <summary>
     /// 读取原始值，公式只读取引擎返回的缓存
     /// </summary>

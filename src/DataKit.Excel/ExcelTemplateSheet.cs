@@ -93,6 +93,7 @@ public sealed partial class ExcelTemplateSheet
                 formulas.Add(Range(reference.Value));
         }
         sheet.WriteTemplateCell = Write;
+        sheet.CheckTemplateTarget = CheckTarget;
     }
     #endregion
     #region 合并与公式
@@ -198,13 +199,7 @@ public sealed partial class ExcelTemplateSheet
     /// <param name="value">已按快照精度规则处理的值</param>
     private void Write(int row, int column, object? value)
     {
-        var merged = GetMergedRange(row, column);
-        if (
-            GetFormula(row, column) != null
-            || formulas.Any(f => Contains(f, row, column))
-            || (merged != null && merged.Split(':')[0] != Address(row, column))
-        )
-            throw new InvalidOperationException($"不能修改公式或合并从格 {Address(row, column)}。");
+        CheckTarget(row, column);
         if (value == null && !cells.ContainsKey((row, column)))
             return;
         var cell = Cell(row, column);
@@ -247,6 +242,22 @@ public sealed partial class ExcelTemplateSheet
             }
             cell.AddFirst(new XElement(X + "v", value));
         }
+    }
+
+    /// <summary>
+    /// 在整批写入前检查公式及合并从格
+    /// </summary>
+    /// <param name="row">从一开始的行号</param>
+    /// <param name="column">从一开始的列号</param>
+    private void CheckTarget(int row, int column)
+    {
+        var merged = GetMergedRange(row, column);
+        if (
+            GetFormula(row, column) != null
+            || formulas.Any(f => Contains(f, row, column))
+            || (merged != null && merged.Split(':')[0] != Address(row, column))
+        )
+            throw new InvalidOperationException($"不能修改公式或合并从格 {Address(row, column)}。");
     }
 
     /// <summary>
@@ -326,7 +337,7 @@ public sealed partial class ExcelTemplateSheet
     /// <param name="row">行号</param>
     /// <param name="column">列号</param>
     /// <returns>单元格引用</returns>
-    private static string Address(int row, int column)
+    internal static string Address(int row, int column)
     {
         var result = row.ToString(CultureInfo.InvariantCulture);
         while (column > 0)
@@ -343,14 +354,19 @@ public sealed partial class ExcelTemplateSheet
     /// </summary>
     /// <param name="address">大写 A1 地址</param>
     /// <returns>行列坐标</returns>
-    private static (int Row, int Column) Parse(string address)
+    internal static (int Row, int Column) Parse(string address)
     {
+        if (address == null)
+            throw new ArgumentNullException(nameof(address));
         int i = 0,
             col = 0;
         while (i < address.Length && address[i] is >= 'A' and <= 'Z' && i < 3)
             col = col * 26 + address[i++] - 'A' + 1;
         if (
-            i == address.Length
+            i == 0
+            || i == address.Length
+            || address.Length > 10
+            || address.Any(c => c == '\0')
             || address[i] == '0'
             || !int.TryParse(
                 address.Substring(i),
@@ -369,7 +385,7 @@ public sealed partial class ExcelTemplateSheet
     /// </summary>
     /// <param name="reference">单格或矩形区域</param>
     /// <returns>上左下右边界</returns>
-    private static (int Top, int Left, int Bottom, int Right) Range(string reference)
+    internal static (int Top, int Left, int Bottom, int Right) Range(string reference)
     {
         if (reference == null)
             throw new ArgumentNullException(nameof(reference));

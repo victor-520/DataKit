@@ -87,6 +87,20 @@ public sealed class ExcelWorkbook
         );
 
     /// <summary>
+    /// 按从一开始的工作表序号复制值快照到末尾，不复制模板部件
+    /// </summary>
+    /// <param name="index">从一开始的源工作表序号</param>
+    /// <param name="name">新工作表名称</param>
+    /// <returns>新建的值副本</returns>
+    public ExcelWorksheet CopySheet(int index, string name)
+    {
+        var source = GetSheet(index);
+        var target = AddSheet(name);
+        source.CopyValuesTo(target);
+        return target;
+    }
+
+    /// <summary>
     /// 更改表名并保持原有顺序
     /// </summary>
     /// <param name="index">从 1 开始的序号</param>

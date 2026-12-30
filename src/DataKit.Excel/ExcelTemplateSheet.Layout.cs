@@ -103,6 +103,33 @@ public sealed partial class ExcelTemplateSheet
     }
 
     /// <summary>
+    /// 按大写 A1 矩形设置局部样式，相同基础索引只组合一次
+    /// </summary>
+    /// <param name="reference">包含首尾的 A1 区域</param>
+    /// <param name="style">保留未指定属性的局部样式</param>
+    public void SetStyle(string reference, ExcelCellStyle style)
+    {
+        var r = Range(reference);
+        ExcelCodec.CheckLimit(
+            (long)(r.Bottom - r.Top + 1) * (r.Right - r.Left + 1),
+            ExcelCodec.MaxCells
+        );
+        var indices = new System.Collections.Generic.Dictionary<int, int>();
+        for (int i = r.Top; i <= r.Bottom; i++)
+        for (int j = r.Left; j <= r.Right; j++)
+        {
+            int id = cells.TryGetValue((i, j), out var cell) ? (int?)cell.Attribute("s") ?? 0 : 0;
+            if (indices.TryGetValue(id, out var mapped))
+                Cell(i, j).SetAttributeValue("s", mapped);
+            else
+            {
+                SetStyle(i, j, style);
+                indices.Add(id, (int)Cell(i, j).Attribute("s")!);
+            }
+        }
+    }
+
+    /// <summary>
     /// 复制原格式并覆盖指定属性，不修改共享样式
     /// </summary>
     /// <param name="row">行号</param>

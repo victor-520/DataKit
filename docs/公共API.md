@@ -1,6 +1,6 @@
 # DataKit 1.0.0 公共 API 审查清单
 
-P17 增加 20 个公开成员，沿用 P16 的类型和服务签名，合计 **38 个类型、351 个成员**。见[编码和映射示例](使用指南.md#p17-编码与探测)及[持续写入示例与提交边界](P16验证报告.md)。原服务接口签名保留。P12 旧包不含 P14 至 P17 新入口。见[阶段验证](阶段进度.md#p15-历史配置兼容性)及[调用示例](迁移指南.md#p15-历史配置互读)。
+P18 为 Excel 增加 1 个公开类型和 22 个成员，按 P17 清单累计 **39 个类型、373 个成员**。见[区域、验证和填充示例](使用指南.md#p18-excel-区域验证和填充)。见[编码和映射示例](使用指南.md#p17-编码与探测)及[持续写入示例与提交边界](P16验证报告.md)。原服务接口签名保留。P12 旧包不含 P14 至 P18 新入口。见[阶段验证](阶段进度.md#p15-历史配置兼容性)及[调用示例](迁移指南.md#p15-历史配置互读)。
 
 ## 选择调用方式
 
@@ -59,7 +59,7 @@ var imported = await DataResult.RunAsync(async () =>
 | --- | ---: | ---: | --- |
 | DataKit.Core | 9 | 68 | 列映射、编码和保存策略、错误分类、位置与操作结果 |
 | DataKit.Csv | 9 | 105 | CsvData、ICsvService、CsvWriteSession |
-| DataKit.Excel | 10 | 87 | ExcelData、IExcelService、ExcelRows、ExcelTemplate |
+| DataKit.Excel | 11 | 109 | ExcelData、IExcelService、ExcelRows、ExcelTemplate |
 | DataKit.Json | 5 | 46 | JsonData、IJsonSerializer、IJsonService |
 | DataKit.Xml | 5 | 45 | XmlData、IXmlService、XmlNodes |
 | DataKit | 0 | 0 | 传递引入四个格式包 |
@@ -334,6 +334,8 @@ public sealed class DataKit.Excel.ExcelCellStyle
     public string? FontColor { get; set; }
     public string? FontName { get; set; }
     public string? HorizontalAlignment { get; set; }
+    public string? VerticalAlignment { get; set; }
+    public bool? WrapText { get; set; }
     public string? NumberFormat { get; set; }
 }
 
@@ -388,6 +390,7 @@ public sealed class DataKit.Excel.ExcelService : DataKit.Excel.IExcelService
 
 public sealed class DataKit.Excel.ExcelTemplate
 {
+    public void DefineRange(string name, string sheetName, string reference);
     public DataKit.Excel.ExcelTemplateSheet GetSheet(int index);
     public DataKit.Excel.ExcelTemplateSheet GetSheet(string name);
     public static System.Threading.Tasks.Task<DataKit.Excel.ExcelTemplate> FromWorkbookAsync(DataKit.Excel.ExcelWorkbook workbook, System.Threading.CancellationToken token = default);
@@ -404,6 +407,16 @@ public sealed class DataKit.Excel.ExcelTemplateSheet
     public string? GetFormula(int row, int column);
     public string? GetMergedRange(int row, int column);
     public System.Collections.Generic.IReadOnlyList<string> MergedRanges { get; }
+    public void AddList(string target, System.Collections.Generic.IEnumerable<string> items, DataKit.Excel.ExcelValidationOptions? options = null);
+    public void AddRangeList(string target, string source, DataKit.Excel.ExcelValidationOptions? options = null);
+    public void AddNamedList(string target, string name, DataKit.Excel.ExcelValidationOptions? options = null);
+    public void AddDependentList(string target, int parentColumn, string match, string whenMatched, string otherwise, DataKit.Excel.ExcelValidationOptions? options = null);
+    public void AddInteger(string target, int min, int max, DataKit.Excel.ExcelValidationOptions? options = null);
+    public void AddDecimal(string target, decimal min, decimal max, DataKit.Excel.ExcelValidationOptions? options = null);
+    public void AddDate(string target, System.DateTime min, System.DateTime max, DataKit.Excel.ExcelValidationOptions? options = null);
+    public void AddTextLength(string target, int min, int max, DataKit.Excel.ExcelValidationOptions? options = null);
+    public void Fill(object model, System.Threading.CancellationToken token = default);
+    public void SetStyle(string reference, DataKit.Excel.ExcelCellStyle style);
     public void FreezePanes(int rows, int columns);
     public void Merge(string reference);
     public void SetAutoFilter(string reference);
@@ -412,9 +425,18 @@ public sealed class DataKit.Excel.ExcelTemplateSheet
     public void SetStyle(int row, int column, DataKit.Excel.ExcelCellStyle style);
 }
 
+public sealed class DataKit.Excel.ExcelValidationOptions
+{
+    public ExcelValidationOptions();
+    public bool AllowBlank { get; set; }
+    public string? Prompt { get; set; }
+    public string? Error { get; set; }
+}
+
 public sealed class DataKit.Excel.ExcelWorkbook
 {
     public DataKit.Excel.ExcelWorksheet AddSheet(string name);
+    public DataKit.Excel.ExcelWorksheet CopySheet(int index, string name);
     public DataKit.Excel.ExcelWorksheet GetSheet(int index);
     public DataKit.Excel.ExcelWorksheet GetSheet(string name);
     public int SheetCount { get; }
@@ -429,6 +451,10 @@ public sealed class DataKit.Excel.ExcelWorksheet
     public bool IsColumnEmpty(int column);
     public bool IsRowEmpty(int row);
     public object? GetValue(int row, int column);
+    public object? GetValue(string address);
+    public void SetValue(string address, object? value);
+    public object?[,] ReadRange(string reference);
+    public void WriteRange(string start, object?[,] values);
     public string Name { get; }
     public System.Collections.Generic.List<T> ReadList<T>(DataKit.Excel.ExcelMapOptions? options = null) where T : new();
     public System.Data.DataTable ReadTable(DataKit.Excel.ExcelMapOptions? options = null, System.Data.DataTable? schema = null);

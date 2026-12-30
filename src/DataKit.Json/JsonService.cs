@@ -158,7 +158,36 @@ public sealed class JsonService : IJsonService
     )
     {
         using var buffer = new MemoryStream();
-        await source.CopyToAsync(buffer, 81920, token).ConfigureAwait(false);
+        if (options?.MaxCharacters is int max)
+        {
+            if (max <= 0)
+                throw new ArgumentOutOfRangeException(nameof(options.MaxCharacters));
+            long limit = 4L * max + 4;
+            var chunk = new byte[16384];
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                var count = await source
+                    .ReadAsync(
+                        chunk,
+                        0,
+                        (int)Math.Min(chunk.Length, limit - buffer.Length + 1),
+                        token
+                    )
+                    .ConfigureAwait(false);
+                if (count == 0)
+                    break;
+                if (buffer.Length + count > limit)
+                    throw new DataKitException(
+                        DataErrorCode.ResourceLimitExceeded,
+                        "JSON 输入字节过多。",
+                        filePath: path
+                    );
+                buffer.Write(chunk, 0, count);
+            }
+        }
+        else
+            await source.CopyToAsync(buffer, 81920, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         return JsonCodec.Decode<T>(
             EncodingResolver.Decode(buffer.ToArray(), options?.Encoding, path),

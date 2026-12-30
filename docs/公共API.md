@@ -1,6 +1,6 @@
 # DataKit 1.0.0 公共 API 审查清单
 
-P14 的 Release 程序集在 net472 和 net8.0 上均提供 **35 个类型、291 个成员**。与 [P13 复查的 P12 包](P13发布审查.md)相比，仅 Core 增加 2 个类型、15 个成员。下表列出当前源码，旧包不含结果模型。详见[验证记录](阶段进度.md#p14-公共-api-与操作结果)。
+P15 在 P14 基础上增加 2 个 JsonOptions 属性和 1 个含 5 个方法的 XmlNodes 静态类，共 **36 个类型、298 个成员**。原服务接口签名保留。旧包不含 P14 结果模型和 P15 新入口。见[阶段验证](阶段进度.md#p15-历史配置兼容性)及[调用示例](迁移指南.md#p15-历史配置互读)。
 
 ## 选择调用方式
 
@@ -60,8 +60,8 @@ var imported = await DataResult.RunAsync(async () =>
 | DataKit.Core | 9 | 55 | 列映射、编码和保存策略、错误分类、位置与操作结果 |
 | DataKit.Csv | 7 | 65 | CsvData、ICsvService |
 | DataKit.Excel | 10 | 87 | ExcelData、IExcelService、ExcelRows、ExcelTemplate |
-| DataKit.Json | 5 | 44 | JsonData、IJsonSerializer、IJsonService |
-| DataKit.Xml | 4 | 40 | XmlData、IXmlService |
+| DataKit.Json | 5 | 46 | JsonData、IJsonSerializer、IJsonService |
+| DataKit.Xml | 5 | 45 | XmlData、IXmlService、XmlNodes |
 | DataKit | 0 | 0 | 传递引入四个格式包 |
 
 使用 Roslyn 读取各目标 DLL 的公开声明，按包、类型和签名排序。逐个列出构造函数（含隐式公开无参构造）、重载、转换运算符、枚举值和属性。属性只显示公开访问器并计为一个成员，不重复计算继承成员。以下为签名表示，保留可空标注、参数名、默认参数和泛型约束。配置属性的初始值、异常和流生命周期见[架构设计](架构设计.md)及包内 XML 文档。
@@ -435,6 +435,8 @@ public sealed class DataKit.Json.JsonOptions
     public bool IgnoreNulls { get; set; }
     public bool Indented { get; set; }
     public bool RejectUnknownProperties { get; set; }
+    public bool WriteLegacyTypes { get; set; }
+    public int? MaxCharacters { get; set; }
     public DataKit.Core.IO.FileSaveOptions Save { get; set; }
     public DataKit.Core.Text.TextEncodingOptions Encoding { get; set; }
     public int MaxDepth { get; set; }
@@ -490,6 +492,15 @@ public static class DataKit.Xml.XmlData
     public static T? Read<T>(System.IO.Stream stream, DataKit.Xml.XmlOptions? options = null, System.Threading.CancellationToken token = default);
     public static void Write<T>(string path, T value, DataKit.Xml.XmlOptions? options = null, System.Threading.CancellationToken token = default);
     public static void Write<T>(System.IO.Stream stream, T value, DataKit.Xml.XmlOptions? options = null, System.Threading.CancellationToken token = default);
+}
+
+public static class DataKit.Xml.XmlNodes
+{
+    public static T? FromNode<T>(object node, DataKit.Xml.XmlOptions? options = null, System.Threading.CancellationToken token = default);
+    public static object? FromNode(object node, System.Type type, DataKit.Xml.XmlOptions? options = null, System.Threading.CancellationToken token = default);
+    public static System.Xml.XmlElement ToElement(object value, DataKit.Xml.XmlOptions? options = null, System.Threading.CancellationToken token = default);
+    public static System.Xml.XmlElement? FindChild(System.Xml.XmlElement parent, System.Xml.Linq.XName name);
+    public static System.Xml.XmlDocument ReplaceChild(System.Xml.XmlDocument document, System.Xml.XmlElement replacement, DataKit.Xml.XmlOptions? options = null, System.Threading.CancellationToken token = default);
 }
 
 public sealed class DataKit.Xml.XmlOptions

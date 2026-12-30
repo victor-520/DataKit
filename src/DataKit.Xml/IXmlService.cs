@@ -13,7 +13,7 @@ public interface IXmlService
     /// <summary>
     /// 从完整 XML 字符串还原对象或文档，拒绝 DTD
     /// </summary>
-    /// <typeparam name="T">可信的 XmlSerializer 模型、XDocument 或 XElement</typeparam>
+    /// <typeparam name="T">可信的 XmlSerializer 模型、XmlDocument、XmlNode、XmlElement、XDocument 或 XElement，XmlNode 读取根元素</typeparam>
     /// <param name="xml">非空引用的 XML 文本</param>
     /// <param name="options">为空时采用默认策略</param>
     /// <param name="token">在转换边界、扫描及 I/O 时检查的取消令牌</param>
@@ -24,7 +24,7 @@ public interface IXmlService
     /// <summary>
     /// 按指定编码生成声明，返回不带 BOM 的 XML 文本
     /// </summary>
-    /// <typeparam name="T">可信的 XmlSerializer 模型、XDocument 或 XElement</typeparam>
+    /// <typeparam name="T">可信的 XmlSerializer 模型、XmlDocument、XmlNode、XmlElement、XDocument 或 XElement，XmlNode 读取根元素</typeparam>
     /// <param name="value">源对象，可空模型可写入 null</param>
     /// <param name="options">为空时采用默认策略</param>
     /// <param name="token">在转换边界、扫描及 I/O 时检查的取消令牌</param>
@@ -35,7 +35,7 @@ public interface IXmlService
     /// <summary>
     /// 读取文件并释放句柄
     /// </summary>
-    /// <typeparam name="T">可信的 XmlSerializer 模型、XDocument 或 XElement</typeparam>
+    /// <typeparam name="T">可信的 XmlSerializer 模型、XmlDocument、XmlNode、XmlElement、XDocument 或 XElement，XmlNode 读取根元素</typeparam>
     /// <param name="path">文件路径，父目录须存在</param>
     /// <param name="options">为空时采用默认策略</param>
     /// <param name="token">在转换边界、扫描及 I/O 时检查的取消令牌</param>
@@ -46,7 +46,7 @@ public interface IXmlService
     /// <summary>
     /// 写入文件，默认安全替换
     /// </summary>
-    /// <typeparam name="T">可信的 XmlSerializer 模型、XDocument 或 XElement</typeparam>
+    /// <typeparam name="T">可信的 XmlSerializer 模型、XmlDocument、XmlNode、XmlElement、XDocument 或 XElement，XmlNode 读取根元素</typeparam>
     /// <param name="path">文件路径，父目录须存在</param>
     /// <param name="value">源对象，可空模型可写入 null</param>
     /// <param name="options">为空时采用默认策略</param>
@@ -62,7 +62,7 @@ public interface IXmlService
     /// <summary>
     /// 异步读取文件并释放句柄
     /// </summary>
-    /// <typeparam name="T">可信的 XmlSerializer 模型、XDocument 或 XElement</typeparam>
+    /// <typeparam name="T">可信的 XmlSerializer 模型、XmlDocument、XmlNode、XmlElement、XDocument 或 XElement，XmlNode 读取根元素</typeparam>
     /// <param name="path">文件路径，父目录须存在</param>
     /// <param name="options">为空时采用默认策略</param>
     /// <param name="token">在转换边界、扫描及 I/O 时检查的取消令牌</param>
@@ -77,7 +77,7 @@ public interface IXmlService
     /// <summary>
     /// 异步写入文件，默认安全替换
     /// </summary>
-    /// <typeparam name="T">可信的 XmlSerializer 模型、XDocument 或 XElement</typeparam>
+    /// <typeparam name="T">可信的 XmlSerializer 模型、XmlDocument、XmlNode、XmlElement、XDocument 或 XElement，XmlNode 读取根元素</typeparam>
     /// <param name="path">文件路径，父目录须存在</param>
     /// <param name="value">源对象，可空模型可写入 null</param>
     /// <param name="options">为空时采用默认策略</param>
@@ -94,7 +94,7 @@ public interface IXmlService
     /// <summary>
     /// 读取流的当前位置，保留流打开
     /// </summary>
-    /// <typeparam name="T">可信的 XmlSerializer 模型、XDocument 或 XElement</typeparam>
+    /// <typeparam name="T">可信的 XmlSerializer 模型、XmlDocument、XmlNode、XmlElement、XDocument 或 XElement，XmlNode 读取根元素</typeparam>
     /// <param name="stream">调用方持有的流</param>
     /// <param name="options">为空时采用默认策略</param>
     /// <param name="token">在转换边界、扫描及 I/O 时检查的取消令牌</param>
@@ -105,7 +105,7 @@ public interface IXmlService
     /// <summary>
     /// 从当前位置写入，保持流打开，不截断旧尾部
     /// </summary>
-    /// <typeparam name="T">可信的 XmlSerializer 模型、XDocument 或 XElement</typeparam>
+    /// <typeparam name="T">可信的 XmlSerializer 模型、XmlDocument、XmlNode、XmlElement、XDocument 或 XElement，XmlNode 读取根元素</typeparam>
     /// <param name="stream">调用方持有的流</param>
     /// <param name="value">源对象，可空模型可写入 null</param>
     /// <param name="options">为空时采用默认策略</param>
@@ -121,7 +121,7 @@ public interface IXmlService
     /// <summary>
     /// 异步读取流的当前位置，保留流打开
     /// </summary>
-    /// <typeparam name="T">可信的 XmlSerializer 模型、XDocument 或 XElement</typeparam>
+    /// <typeparam name="T">可信的 XmlSerializer 模型、XmlDocument、XmlNode、XmlElement、XDocument 或 XElement，XmlNode 读取根元素</typeparam>
     /// <param name="stream">调用方持有的流</param>
     /// <param name="options">为空时采用默认策略</param>
     /// <param name="token">在转换边界、扫描及 I/O 时检查的取消令牌</param>
@@ -136,7 +136,7 @@ public interface IXmlService
     /// <summary>
     /// 异步从当前位置写入，保持流打开，不截断旧尾部
     /// </summary>
-    /// <typeparam name="T">可信的 XmlSerializer 模型、XDocument 或 XElement</typeparam>
+    /// <typeparam name="T">可信的 XmlSerializer 模型、XmlDocument、XmlNode、XmlElement、XDocument 或 XElement，XmlNode 读取根元素</typeparam>
     /// <param name="stream">调用方持有的流</param>
     /// <param name="value">源对象，可空模型可写入 null</param>
     /// <param name="options">为空时采用默认策略</param>

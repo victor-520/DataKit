@@ -48,9 +48,19 @@ public sealed class JsonOptions
     public bool FloatAsDecimal { get; set; }
 
     /// <summary>
-    /// 读取允许的最大嵌套深度，必须为正数
+    /// 读取与受控写回校验允许的最大嵌套深度，必须为正数
     /// </summary>
     public int MaxDepth { get; set; } = 64;
+
+    /// <summary>
+    /// 输出已登记对象和集合的首个历史名称，默认只读映射
+    /// </summary>
+    public bool WriteLegacyTypes { get; set; }
+
+    /// <summary>
+    /// 输入文本的 UTF-16 代码单元上限，默认不限；流另限制为上限的四倍加四字节
+    /// </summary>
+    public int? MaxCharacters { get; set; }
 
     /// <summary>
     /// 文件和流的字节编码，默认写入无标记 UTF-8
@@ -63,9 +73,14 @@ public sealed class JsonOptions
     public FileSaveOptions Save { get; set; } = new();
 
     /// <summary>
-    /// 仅供读取历史数据的精确名称映射
+    /// 读取历史数据的精确名称映射
     /// </summary>
     internal Dictionary<string, Type> LegacyTypes { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 由登记顺序确定的唯一写回名称
+    /// </summary>
+    internal Dictionary<Type, string> WriteNames { get; } = new();
 
     /// <summary>
     /// 用户转换器按登记顺序匹配
@@ -79,13 +94,40 @@ public sealed class JsonOptions
     /// 将一个历史类型名限定到受信任的具体类型，仅对当前配置生效
     /// </summary>
     /// <typeparam name="T">允许构造的目标类型</typeparam>
-    /// <param name="name">文件中完整的 $type 值，区分大小写</param>
+    /// <param name="name">完整 $type 值或别名，区分大小写。同类型首个名称用于受控写回</param>
     /// <exception cref="ArgumentException">名称为空、重复或类型不可实例化</exception>
     public void AllowLegacyType<T>(string name)
     {
         if (string.IsNullOrWhiteSpace(name) || typeof(T).IsAbstract || typeof(T).IsInterface)
             throw new ArgumentException("请指定完整名称和具体类型。", nameof(name));
+        // 与绑定器重组的外层分隔符一致，泛型参数内的逗号属于原名。
+        int depth = 0;
+        for (var i = 0; i < name.Length; i++)
+        {
+            if (name[i] == '[')
+                depth++;
+            else if (name[i] == ']')
+                depth--;
+            else if (name[i] == ',' && depth == 0)
+            {
+                if (
+                    i == 0
+                    || char.IsWhiteSpace(name[i - 1])
+                    || i + 2 >= name.Length
+                    || name[i + 1] != ' '
+                    || char.IsWhiteSpace(name[i + 2])
+                )
+                    throw new ArgumentException("程序集名前需要逗号和一个空格。", nameof(name));
+                break;
+            }
+            if (depth < 0)
+                break;
+        }
+        if (name != name.Trim() || depth != 0)
+            throw new ArgumentException("历史名称首尾空白或括号不匹配。", nameof(name));
         LegacyTypes.Add(name, typeof(T));
+        if (!WriteNames.ContainsKey(typeof(T)))
+            WriteNames.Add(typeof(T), name);
     }
     #endregion
 

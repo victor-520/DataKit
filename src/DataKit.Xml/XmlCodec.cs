@@ -17,6 +17,41 @@ internal static class XmlCodec
 {
     #region 文档校验
     /// <summary>
+    /// 在展开内存节点前拒绝含 DTD 的所属文档、实体引用和过深子树
+    /// </summary>
+    /// <param name="node">文档或元素</param>
+    /// <param name="options">资源限额</param>
+    /// <param name="token">取消令牌</param>
+    internal static void CheckNode(object node, XmlOptions options, CancellationToken token)
+    {
+        if (
+            node
+            is XmlDocument { DocumentType: not null }
+                or XmlNode { OwnerDocument.DocumentType: not null }
+                or XDocument { DocumentType: not null }
+                or XNode { Document.DocumentType: not null }
+        )
+            throw new DataKitException(DataErrorCode.InvalidFormat, "XML 节点所属文档含 DTD。");
+        using XmlReader reader = node switch
+        {
+            XmlDocument or XmlElement => new XmlNodeReader((XmlNode)node),
+            XDocument or XElement => ((XNode)node).CreateReader(),
+            _ => throw new DataKitException(DataErrorCode.InvalidFormat, "需要 XML 文档或元素。"),
+        };
+        while (reader.Read())
+        {
+            token.ThrowIfCancellationRequested();
+            if (reader.NodeType == XmlNodeType.EntityReference)
+                throw new DataKitException(DataErrorCode.InvalidFormat, "禁止 XML 实体引用。");
+            if (reader.NodeType == XmlNodeType.Element && reader.Depth >= options.MaxDepth)
+                throw new DataKitException(
+                    DataErrorCode.ResourceLimitExceeded,
+                    "XML 元素层数超限。"
+                );
+        }
+    }
+
+    /// <summary>
     /// 阻止无效限额退化为无限制读取
     /// </summary>
     /// <param name="options">当前读写策略</param>
@@ -131,6 +166,25 @@ internal static class XmlCodec
         string? path,
         CancellationToken token,
         Encoding? encoding = null
+    ) => (T?)Deserialize(xml, typeof(T), options, path, token, encoding);
+
+    /// <summary>
+    /// 按调用方指定的可信类型映射已扫描的文本
+    /// </summary>
+    /// <param name="xml">完整 XML 文本</param>
+    /// <param name="type">目标模型或节点类型</param>
+    /// <param name="options">读取策略</param>
+    /// <param name="path">可选来源路径</param>
+    /// <param name="token">取消令牌</param>
+    /// <param name="encoding">字节来源的实际编码</param>
+    /// <returns>模型、文档、根元素或允许的空值</returns>
+    internal static object? Deserialize(
+        string xml,
+        Type type,
+        XmlOptions options,
+        string? path,
+        CancellationToken token,
+        Encoding? encoding = null
     )
     {
         if (xml == null)
@@ -143,11 +197,15 @@ internal static class XmlCodec
             using var reader = Open(xml);
             const LoadOptions load = LoadOptions.PreserveWhitespace | LoadOptions.SetLineInfo;
             object? result =
-                typeof(T) == typeof(XDocument) ? XDocument.Load(reader, load)
-                : typeof(T) == typeof(XElement) ? XElement.Load(reader, load)
-                : ReadModel<T>(reader, options, path);
+                type == typeof(XDocument) ? XDocument.Load(reader, load)
+                : type == typeof(XElement) ? XElement.Load(reader, load)
+                : type == typeof(XmlDocument)
+                || type == typeof(XmlNode)
+                || type == typeof(XmlElement)
+                    ? ReadDom(reader, type)
+                : ReadModel(reader, type, options, path);
             token.ThrowIfCancellationRequested();
-            return (T?)result;
+            return result;
         }
         catch (XmlException ex)
         {
@@ -165,20 +223,33 @@ internal static class XmlCodec
     }
 
     /// <summary>
+    /// 装载保留空白且禁用外部解析的 DOM
+    /// </summary>
+    /// <param name="reader">安全读取器</param>
+    /// <param name="type">文档或根节点类型</param>
+    /// <returns>独立文档或其根元素</returns>
+    private static XmlNode ReadDom(XmlReader reader, Type type)
+    {
+        var document = new XmlDocument { PreserveWhitespace = true, XmlResolver = null };
+        document.Load(reader);
+        return type == typeof(XmlDocument) ? document : document.DocumentElement!;
+    }
+
+    /// <summary>
     /// 记录模型根名及映射失败时的读取位置，转换器可能已越过出错值
     /// </summary>
-    /// <typeparam name="T">目标模型</typeparam>
+    /// <param name="type">目标模型类型</param>
     /// <param name="reader">已通过文档扫描的输入</param>
     /// <param name="options">命名空间配置</param>
     /// <param name="path">可选来源路径</param>
     /// <returns>映射结果，可为 null</returns>
-    private static object? ReadModel<T>(XmlReader reader, XmlOptions options, string? path)
+    private static object? ReadModel(XmlReader reader, Type type, XmlOptions options, string? path)
     {
         reader.MoveToContent();
         var root = "/" + reader.Name;
         try
         {
-            return new XmlSerializer(typeof(T), options.DefaultNamespace).Deserialize(reader);
+            return new XmlSerializer(type, options.DefaultNamespace).Deserialize(reader);
         }
         catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException)
         {
@@ -213,12 +284,14 @@ internal static class XmlCodec
     /// <param name="token">取消令牌</param>
     /// <param name="encoding">已确定的目标编码，省略时从选项解析</param>
     /// <returns>带可选声明的完整文本</returns>
+    /// <param name="runtimeType">节点转换时由调用方对象确定的模型类型</param>
     internal static string Serialize<T>(
         T value,
         XmlOptions options,
         string? path,
         CancellationToken token,
-        Encoding? encoding = null
+        Encoding? encoding = null,
+        Type? runtimeType = null
     )
     {
         token.ThrowIfCancellationRequested();
@@ -226,6 +299,8 @@ internal static class XmlCodec
         using var output = new XmlText(encoding ?? EncodingResolver.ResolveWrite(options.Encoding));
         try
         {
+            if (value is XmlNode or XDocument or XElement)
+                CheckNode(value, options, token);
             using (
                 var writer = XmlWriter.Create(
                     output,
@@ -242,8 +317,21 @@ internal static class XmlCodec
                     document.Save(writer);
                 else if (value is XElement element)
                     element.Save(writer);
+                else if (value is XmlDocument dom)
+                {
+                    if (
+                        dom.FirstChild is XmlDeclaration declaration
+                        && declaration.Standalone is "yes" or "no"
+                    )
+                        writer.WriteStartDocument(declaration.Standalone == "yes");
+                    foreach (XmlNode child in dom.ChildNodes)
+                        if (child is not XmlDeclaration)
+                            child.WriteTo(writer);
+                }
+                else if (value is XmlElement root)
+                    root.WriteTo(writer);
                 else
-                    new XmlSerializer(typeof(T), options.DefaultNamespace).Serialize(
+                    new XmlSerializer(runtimeType ?? typeof(T), options.DefaultNamespace).Serialize(
                         writer,
                         value,
                         options.Namespaces

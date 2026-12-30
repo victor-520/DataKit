@@ -1,5 +1,7 @@
 # DataKit 1.0.0 公共 API 审查清单
 
+P19 增加 5 个公开类型、45 个成员，双框架各 **44 个类型、418 个成员**。原严格读取和服务接口保留。详见[导入校验示例](使用指南.md#p19-导入校验与错误报告)和[提前停止与错误分类](异常与常见问题.md#p19-导入错误)。P12 旧包不包含 P19。
+
 P18 为 Excel 增加 1 个公开类型和 22 个成员，按 P17 清单累计 **39 个类型、373 个成员**。见[区域、验证和填充示例](使用指南.md#p18-excel-区域验证和填充)。见[编码和映射示例](使用指南.md#p17-编码与探测)及[持续写入示例与提交边界](P16验证报告.md)。原服务接口签名保留。P12 旧包不含 P14 至 P18 新入口。见[阶段验证](阶段进度.md#p15-历史配置兼容性)及[调用示例](迁移指南.md#p15-历史配置互读)。
 
 ## 选择调用方式
@@ -57,14 +59,14 @@ var imported = await DataResult.RunAsync(async () =>
 
 | 包 | 类型 | 成员 | 调用入口 |
 | --- | ---: | ---: | --- |
-| DataKit.Core | 9 | 68 | 列映射、编码和保存策略、错误分类、位置与操作结果 |
-| DataKit.Csv | 9 | 105 | CsvData、ICsvService、CsvWriteSession |
-| DataKit.Excel | 11 | 109 | ExcelData、IExcelService、ExcelRows、ExcelTemplate |
+| DataKit.Core | 14 | 109 | 导入规则与结果、列映射、编码和保存策略、错误分类、位置与操作结果 |
+| DataKit.Csv | 9 | 107 | CsvData、ICsvService、CsvWriteSession |
+| DataKit.Excel | 11 | 111 | ExcelData、IExcelService、ExcelRows、ExcelTemplate |
 | DataKit.Json | 5 | 46 | JsonData、IJsonSerializer、IJsonService |
 | DataKit.Xml | 5 | 45 | XmlData、IXmlService、XmlNodes |
 | DataKit | 0 | 0 | 传递引入四个格式包 |
 
-原清单使用 Roslyn 读取各目标 DLL 的公开声明。P17 按源码补充签名，并通过双框架 Release 程序集元数据核对各模块数量。逐个列出构造函数（含隐式公开无参构造）、重载、转换运算符、枚举值和属性。属性只显示公开访问器并计为一个成员，不重复计算继承成员。以下为签名表示，保留可空标注、参数名、默认参数和泛型约束。配置属性的初始值、异常和流生命周期见[架构设计](架构设计.md)及包内 XML 文档。
+原清单使用 Roslyn 读取各目标 DLL 的公开声明。P17 和 P19 按源码补充签名，并通过双框架 Release 程序集元数据核对各模块数量。逐个列出构造函数（含隐式公开无参构造）、重载、转换运算符、枚举值和属性。属性只显示公开访问器并计为一个成员，不重复计算继承成员。以下为签名表示，保留可空标注、参数名、默认参数和泛型约束。配置属性的初始值、异常和流生命周期见[架构设计](架构设计.md)及包内 XML 文档。
 
 ## DataKit.Core
 
@@ -76,6 +78,7 @@ public enum DataKit.Core.DataErrorCode
     ConversionFailed = 2004,
     DeserializationFailed = 3002,
     DuplicateColumn = 2002,
+    DuplicateValue = 7002,
     FileInUse = 6002,
     FileNotFound = 6001,
     InvalidEncoding = 1003,
@@ -84,12 +87,15 @@ public enum DataKit.Core.DataErrorCode
     IoFailed = 6004,
     MissingColumn = 2001,
     ResourceLimitExceeded = 5001,
+    RuleFailed = 7004,
     SaveFailed = 5002,
     SerializationFailed = 3001,
     SheetNotFound = 4001,
     TypeNotAllowed = 3003,
     Unknown = 0,
     UnsupportedFormat = 1002,
+    ValidationFailed = 7001,
+    ValidationTimeout = 7003,
 }
 
 public sealed class DataKit.Core.DataErrorLocation
@@ -128,6 +134,63 @@ public class DataKit.Core.DataResult
 public sealed class DataKit.Core.DataResult<T> : DataKit.Core.DataResult
 {
     public T? Value { get; }
+}
+
+public static class DataKit.Core.ImportChecks
+{
+    public static bool Required(object? value);
+    public static bool NotEmpty(string? value);
+    public static System.Func<string?, bool> Length(int min, int max);
+    public static System.Func<V, bool> Range<V>(V min, V max) where V : System.IComparable<V>;
+    public static bool Defined<V>(V value) where V : struct, System.Enum;
+    public static System.Func<V, bool> OneOf<V>(System.Collections.Generic.IEnumerable<V> values, System.Collections.Generic.IEqualityComparer<V>? comparer = null);
+    public static System.Func<string?, bool> Matches(string pattern, System.TimeSpan? timeout = null);
+    public static DataKit.Core.ImportResult<System.Data.DataRow> ValidateTable(System.Data.DataTable table, DataKit.Core.ImportRules<System.Data.DataRow> rules, DataKit.Core.ImportOptions? options = null, System.Threading.CancellationToken token = default);
+}
+
+public sealed class DataKit.Core.ImportError
+{
+    public DataKit.Core.DataErrorCode ErrorCode { get; }
+    public string? FilePath { get; }
+    public DataKit.Core.DataErrorLocation Location { get; }
+    public string? RawValue { get; }
+    public System.Type? TargetType { get; }
+    public string Message { get; }
+}
+
+public sealed class DataKit.Core.ImportOptions
+{
+    public ImportOptions();
+    public bool CollectErrors { get; set; }
+    public bool KeepValidRows { get; set; }
+    public int MaxErrors { get; set; }
+    public System.Func<object, string?>? FormatRawValue { get; set; }
+    public int MaxRawLength { get; set; }
+    public System.Action<DataKit.Core.ImportError>? OnError { get; set; }
+    public System.IProgress<long>? Progress { get; set; }
+}
+
+public sealed class DataKit.Core.ImportResult<T>
+{
+    public DataKit.Core.DataResult Operation { get; }
+    public long TotalRows { get; }
+    public long ValidCount { get; }
+    public long InvalidCount { get; }
+    public int ErrorCount { get; }
+    public bool IsPartial { get; }
+    public bool IsValid { get; }
+    public System.Collections.Generic.IReadOnlyList<T> ValidRows { get; }
+    public System.Collections.Generic.IReadOnlyList<DataKit.Core.ImportError> Errors { get; }
+}
+
+public sealed class DataKit.Core.ImportRules<T>
+{
+    public ImportRules();
+    public DataKit.Core.ImportRules<T> Field<V>(string member, System.Func<T, V> select, System.Func<V, bool> test, string message);
+    public DataKit.Core.ImportRules<T> Convertible<V>(string member, System.Func<T, object?> select, string? format = null);
+    public DataKit.Core.ImportRules<T> Row(System.Func<T, bool> test, string message);
+    public DataKit.Core.ImportRules<T> Unique<K>(System.Func<T, K> key, string? member = null, System.Collections.Generic.IEqualityComparer<K>? comparer = null);
+    public DataKit.Core.ImportResult<T> Validate(System.Collections.Generic.IEnumerable<T> rows, DataKit.Core.ImportOptions? options = null, string? filePath = null, System.Threading.CancellationToken token = default);
 }
 
 public enum DataKit.Core.IO.FileSaveMode
@@ -180,6 +243,8 @@ public sealed class DataKit.Core.Text.TextEncodingOptions
 ~~~csharp
 public static class DataKit.Csv.CsvData
 {
+    public static System.Threading.Tasks.Task<DataKit.Core.ImportResult<T>> ValidateAsync<T>(DataKit.Csv.CsvInput source, DataKit.Core.ImportRules<T>? rules = null, DataKit.Core.ImportOptions? validation = null, DataKit.Csv.CsvOptions? options = null, System.Threading.CancellationToken token = default) where T : new();
+    public static System.Threading.Tasks.Task WriteErrorsAsync(string path, System.Collections.Generic.IEnumerable<DataKit.Core.ImportError> errors, System.Func<DataKit.Core.ImportError, string>? format = null, System.Threading.CancellationToken token = default);
     public static DataKit.Csv.ICsvService Default { get; }
     public static DataKit.Csv.CsvWriteSession<System.Data.DataRow> OpenTableWriter(string path, System.Data.DataTable schema, DataKit.Csv.CsvSessionOptions? options = null, System.Threading.CancellationToken token = default);
     public static System.Threading.Tasks.Task<DataKit.Csv.CsvWriteSession<System.Data.DataRow>> OpenTableWriterAsync(string path, System.Data.DataTable schema, DataKit.Csv.CsvSessionOptions? options = null, System.Threading.CancellationToken token = default);
@@ -370,6 +435,8 @@ public sealed class DataKit.Excel.ExcelMapOptions
 
 public static class DataKit.Excel.ExcelRows
 {
+    public static System.Threading.Tasks.Task<DataKit.Core.ImportResult<T>> ValidateAsync<T>(string path, string sheet, DataKit.Core.ImportRules<T>? rules = null, DataKit.Core.ImportOptions? validation = null, DataKit.Excel.ExcelMapOptions? options = null, System.Threading.CancellationToken token = default) where T : new();
+    public static System.Threading.Tasks.Task WriteErrorsAsync(string path, System.Collections.Generic.IEnumerable<DataKit.Core.ImportError> errors, System.Func<DataKit.Core.ImportError, string>? format = null, System.Threading.CancellationToken token = default);
     public static System.Threading.Tasks.Task ReadAsync<T>(string path, string sheet, System.Func<int, T, bool> visit, DataKit.Excel.ExcelMapOptions? options = null, System.Threading.CancellationToken token = default) where T : new();
     public static System.Threading.Tasks.Task WriteAsync<T>(string path, string sheet, System.Collections.Generic.IEnumerable<T> rows, DataKit.Excel.ExcelMapOptions? options = null, System.Threading.CancellationToken token = default);
 }

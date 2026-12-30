@@ -164,7 +164,24 @@ internal sealed class ExcelLayout
     /// <param name="get">当前行按列取值</param>
     /// <param name="create">新建记录</param>
     /// <returns>转换后的对象或数据行</returns>
-    internal object? Read(int row, Func<int, object?> get, Func<object> create)
+    internal object? Read(int row, Func<int, object?> get, Func<object> create) =>
+        Read<object>(row, get, create, null);
+
+    /// <summary>
+    /// 在批量校验时保留同一行中其他字段的转换机会
+    /// </summary>
+    /// <typeparam name="T">记录类型</typeparam>
+    /// <param name="row">工作表行号</param>
+    /// <param name="get">按物理列取值</param>
+    /// <param name="create">创建新记录</param>
+    /// <param name="run">可选校验状态</param>
+    /// <returns>映射对象或跳过空行时的空引用</returns>
+    internal object? Read<T>(
+        int row,
+        Func<int, object?> get,
+        Func<object> create,
+        ImportRun<T>? run
+    )
     {
         if (options.SkipEmptyRows)
         {
@@ -180,15 +197,18 @@ internal sealed class ExcelLayout
             if (empty)
                 return null;
         }
+        run?.Begin(row);
         var item = create();
         foreach (var map in Maps)
         {
             int col = positions[map.Index];
             if (col == 0)
                 continue;
+            var raw = run == null ? null : get(col);
+            run?.Cell(map, col, raw);
             try
             {
-                var value = get(col);
+                var value = run == null ? get(col) : raw;
                 if (options.Readers.TryGetValue(map.MemberName, out var convert))
                     value = convert(value);
                 var property = properties[map.Index];
@@ -204,6 +224,13 @@ internal sealed class ExcelLayout
             catch (Exception ex)
                 when (ex is not (OperationCanceledException or OutOfMemoryException))
             {
+                if (run != null)
+                {
+                    run.Conversion(map, properties[map.Index]!.PropertyType, ex);
+                    if (run.Stopped)
+                        break;
+                    continue;
+                }
                 throw Error(
                     DataErrorCode.ConversionFailed,
                     row,

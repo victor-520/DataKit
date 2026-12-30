@@ -99,4 +99,24 @@ public enum DataErrorCode
     /// 其他输入输出错误
     /// </summary>
     IoFailed = 6004,
+
+    /// <summary>
+    /// 字段或整行不符合规则
+    /// </summary>
+    ValidationFailed = 7001,
+
+    /// <summary>
+    /// 唯一键重复
+    /// </summary>
+    DuplicateValue = 7002,
+
+    /// <summary>
+    /// 正则匹配超时
+    /// </summary>
+    ValidationTimeout = 7003,
+
+    /// <summary>
+    /// 宿主规则执行异常
+    /// </summary>
+    RuleFailed = 7004,
 }

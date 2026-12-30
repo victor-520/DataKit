@@ -218,11 +218,13 @@ internal static class ExcelCodec
     /// <param name="consume">同步消费读取器</param>
     /// <param name="token">取消令牌</param>
     /// <returns>文件读取任务</returns>
+    /// <param name="validating">仅校验时归类切换工作表的引擎异常</param>
     internal static Task VisitAsync(
         string path,
         string sheet,
         Action<IExcelDataReader> consume,
-        CancellationToken token
+        CancellationToken token,
+        bool validating = false
     )
     {
         var binary = IsBinary(path, false);
@@ -239,7 +241,7 @@ internal static class ExcelCodec
                         consume(reader);
                         return Task.CompletedTask;
                     }
-                } while (reader.NextResult());
+                } while (validating ? NextSheet(reader, path) : reader.NextResult());
                 throw new DataKitException(
                     DataErrorCode.SheetNotFound,
                     "找不到指定工作表。",
@@ -249,6 +251,37 @@ internal static class ExcelCodec
             },
             token
         );
+    }
+
+    /// <summary>
+    /// 将切换工作表时的引擎结构错误转换为文件级诊断
+    /// </summary>
+    /// <param name="reader">工作簿读取器</param>
+    /// <param name="path">文件路径</param>
+    /// <returns>存在下一张表时为真</returns>
+    private static bool NextSheet(IExcelDataReader reader, string path)
+    {
+        try
+        {
+            return reader.NextResult();
+        }
+        catch (Exception ex)
+            when (ex
+                    is not (
+                        OperationCanceledException
+                        or OutOfMemoryException
+                        or DataKitException
+                        or IOException
+                    )
+            )
+        {
+            throw new DataKitException(
+                DataErrorCode.InvalidFormat,
+                "无法解析后续工作表。",
+                ex,
+                path
+            );
+        }
     }
     #endregion
 
@@ -330,16 +363,18 @@ internal static class ExcelCodec
     /// <param name="rows">延迟生成的记录</param>
     /// <param name="token">取消令牌</param>
     /// <returns>保存任务</returns>
+    /// <param name="options">报告使用仅新建策略</param>
     internal static Task SaveRowsAsync(
         string path,
         string sheet,
         IEnumerable<Dictionary<string, object?>> rows,
-        CancellationToken token
+        CancellationToken token,
+        FileSaveOptions? options = null
     )
     {
         IsBinary(path, true);
         var tables = new Dictionary<string, object> { { sheet, rows } };
-        return DataFile.SaveAsync(path, (s, t) => ExportAsync(s, tables, t), null, token);
+        return DataFile.SaveAsync(path, (s, t) => ExportAsync(s, tables, t), options, token);
     }
 
     /// <summary>

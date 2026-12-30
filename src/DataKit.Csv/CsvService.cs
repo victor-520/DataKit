@@ -198,6 +198,46 @@ public sealed class CsvService : ICsvService
         );
     #endregion
 
+    #region 导入校验
+    /// <summary>
+    /// 校验期间复用异步解析器，保留调用者传入的流或文本读取器
+    /// </summary>
+    /// <typeparam name="T">记录类型</typeparam>
+    /// <param name="source">输入路径、流或文本读取器</param>
+    /// <param name="rules">导入规则</param>
+    /// <param name="validation">收集和保留策略</param>
+    /// <param name="options">输入与映射约定</param>
+    /// <param name="token">取消令牌</param>
+    /// <returns>统计、错误及按需保留的有效记录</returns>
+    internal static async Task<ImportResult<T>> ValidateAsync<T>(
+        CsvInput source,
+        ImportRules<T>? rules,
+        ImportOptions? validation,
+        CsvOptions? options,
+        CancellationToken token
+    )
+        where T : new()
+    {
+        if (source == null)
+            throw new ArgumentNullException(nameof(source));
+        var run = new ImportRun<T>(rules, validation, source.Path, null, token);
+        var operation = await DataResult
+            .RunAsync(
+                async () =>
+                {
+                    await foreach (
+                        var _ in Records<T>(source, options ?? new(), null, true, token, run)
+                            .ConfigureAwait(false)
+                    ) { }
+                },
+                source.Path
+            )
+            .ConfigureAwait(false);
+        return run.Finish(operation);
+    }
+    #endregion
+
+
     #region 流式读取
     /// <summary>
     /// 以同步 I/O 模式逐次拉取记录，提前退出时释放内部资源
@@ -238,12 +278,14 @@ public sealed class CsvService : ICsvService
     /// <param name="asyncIO">是否使用异步 I/O</param>
     /// <param name="token">取消令牌</param>
     /// <returns>逐条转换的结果</returns>
+    /// <param name="run">可选的逐行校验状态</param>
     private static async IAsyncEnumerable<T> Records<T>(
         CsvInput source,
         CsvOptions options,
         DataTable? table,
         bool asyncIO,
-        [EnumeratorCancellation] CancellationToken token
+        [EnumeratorCancellation] CancellationToken token,
+        ImportRun<T>? run = null
     )
     {
         if (source == null)
@@ -268,7 +310,7 @@ public sealed class CsvService : ICsvService
                     .Open(file ?? source.Stream!, options.Encoding, path, asyncIO, token)
                     .ConfigureAwait(false)
                 : null;
-        using var csv = OpenCsv(source.Text ?? reader!, options);
+        using var csv = OpenCsv(source.Text ?? reader!, options, run == null);
         long row = 0;
         int headerRow = options.HeaderRow;
         var dataStart = options.DataStartRow ?? headerRow;
@@ -280,17 +322,57 @@ public sealed class CsvService : ICsvService
                 continue;
             if (row == headerRow && options.HasHeader)
             {
-                layout.Bind(Fields(csv));
+                try
+                {
+                    layout.Bind(Fields(csv));
+                }
+                catch (DataKitException ex) when (run != null)
+                {
+                    var l = ex.Location;
+                    throw new DataKitException(
+                        ex.ErrorCode,
+                        ex.Message,
+                        ex,
+                        path,
+                        new(
+                            row,
+                            l?.ColumnNumber,
+                            l?.ColumnName,
+                            memberPath: l?.MemberPath,
+                            lineNumber: csv.LineNumber
+                        )
+                    );
+                }
                 continue;
             }
             if (row < dataStart)
                 continue;
-            layout.CheckWidth(csv.FieldCount, row);
+            run?.Begin(row, csv.LineNumber);
+            try
+            {
+                layout.CheckWidth(csv.FieldCount, row);
+            }
+            catch (DataKitException ex)
+                when (run != null && ex.ErrorCode == DataErrorCode.ColumnMismatch)
+            {
+                run!.Width(ex);
+                if (run.Stopped)
+                    yield break;
+                continue;
+            }
             // 行宽已校验，Decode 只读取字段，缓冲区由本次枚举独享。
             fields ??= new string[csv.FieldCount];
-            yield return layout.Decode<T>(Fields(csv, fields), row);
+            var item = layout.Decode<T>(Fields(csv, fields), row, run);
+            if (run == null)
+                yield return item;
+            else
+            {
+                run.End(item);
+                if (run.Stopped)
+                    yield break;
+            }
         }
-        if (row > 0 && options.HasHeader && row < headerRow)
+        if ((row > 0 || run != null) && options.HasHeader && row < headerRow)
             throw new DataKitException(
                 DataErrorCode.MissingColumn,
                 "未找到绑定表头。",
@@ -305,7 +387,8 @@ public sealed class CsvService : ICsvService
     /// <param name="text">文本来源</param>
     /// <param name="options">格式约定</param>
     /// <returns>不接管文本对象的解析器</returns>
-    private static CsvReader OpenCsv(TextReader text, CsvOptions options) =>
+    /// <param name="skipEmpty">严格读取沿用解析器原有的空行策略</param>
+    private static CsvReader OpenCsv(TextReader text, CsvOptions options, bool skipEmpty = true) =>
         CsvReader.Create(
             text,
             new CsvReaderOptions
@@ -317,6 +400,7 @@ public sealed class CsvService : ICsvService
                 MalformedData = CsvMalformedDataHandling.Throw,
                 IncludeValuesInExceptions = false,
                 TrackLineNumbers = true,
+                SkipEmptyLines = skipEmpty,
             },
             true
         );

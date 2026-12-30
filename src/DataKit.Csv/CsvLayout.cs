@@ -64,6 +64,11 @@ internal sealed class CsvLayout
     /// 参与转换的目标列
     /// </summary>
     private ColumnMap[] maps;
+
+    /// <summary>
+    /// 校验时保留源表头，便于定位别名列
+    /// </summary>
+    private string[]? inputHeaders;
     #endregion
 
     #region Prop
@@ -259,6 +264,7 @@ internal sealed class CsvLayout
     /// <param name="titles">文件中的绑定表头</param>
     internal void Bind(string[] titles)
     {
+        inputHeaders = titles;
         var index = IndexTitles(titles, true);
         Width = titles.Length;
         if (maps.Length == 0)
@@ -379,7 +385,8 @@ internal sealed class CsvLayout
     /// <param name="fields">已解除 CSV 引号的字段</param>
     /// <param name="row">逻辑记录号</param>
     /// <returns>完成转换的记录</returns>
-    internal T Decode<T>(string[] fields, long row)
+    /// <param name="run">可选的批量校验状态</param>
+    internal T Decode<T>(string[] fields, long row, ImportRun<T>? run = null)
     {
         object target =
             table != null ? table.NewRow()
@@ -395,6 +402,12 @@ internal sealed class CsvLayout
                 type.IsArray ? type.GetElementType()!
                 : destinations.Length == 0 ? typeof(string)
                 : destinations[i];
+            run?.Cell(
+                m,
+                index < 0 ? null : index + 1,
+                index < 0 ? null : fields[index],
+                index < 0 ? null : inputHeaders?[index]
+            );
             try
             {
                 string? text = index < 0 ? m.MissingValue : Unescape(fields[index]);
@@ -426,7 +439,11 @@ internal sealed class CsvLayout
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                throw Failure(m, index, row, ex);
+                if (run == null)
+                    throw Failure(m, index, row, ex);
+                run.Conversion(m, dest, ex);
+                if (run.Stopped)
+                    break;
             }
         }
         if (target is DataRow record)

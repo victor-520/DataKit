@@ -149,7 +149,7 @@ internal sealed class CsvSessionFile : IDisposable
         this.encoding = encoding;
         History = count;
         length = file.Length;
-        hasRows = count > (settings.Format.HasHeader ? 1 : 0);
+        hasRows = count > layout.Prefix.Length;
         day =
             length > 0 && settings.RotateDaily
                 ? File.GetLastWriteTime(origin).Date
@@ -157,7 +157,13 @@ internal sealed class CsvSessionFile : IDisposable
         csv = CsvService.CreateWriter(text, settings.Format, newline);
         try
         {
-            var header = settings.Format.HasHeader ? Encode(layout.Titles) : Array.Empty<byte>();
+            using var buffer = new MemoryStream();
+            foreach (var line in layout.Prefix)
+            {
+                var bytes = Encode(line);
+                buffer.Write(bytes, 0, bytes.Length);
+            }
+            var header = buffer.ToArray();
             prefix = new byte[bom.Length + header.Length];
             bom.CopyTo(prefix, 0);
             header.CopyTo(prefix, bom.Length);
@@ -295,9 +301,7 @@ internal sealed class CsvSessionFile : IDisposable
     {
         if (item == null)
             throw new ArgumentNullException(nameof(item));
-        return Encode(
-            layout.Encode(item, Math.Max(History, settings.Format.HasHeader ? 1 : 0) + number)
-        );
+        return Encode(layout.Encode(item, Math.Max(History, layout.Prefix.Length) + number));
     }
 
     /// <summary>

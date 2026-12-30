@@ -14,12 +14,52 @@ public sealed class CsvOptions
 {
     #region Prop
     /// <summary>
+    /// 按序写在绑定表头之前的说明或分组标题。读取按数量跳过，追加逐字段核对
+    /// </summary>
+    public IReadOnlyList<string[]> LeadingRows { get; set; } = Array.Empty<string[]>();
+
+    /// <summary>
+    /// 仅读取时在所有标题之前额外跳过的逻辑记录数
+    /// </summary>
+    public int SkipRows { get; set; }
+
+    /// <summary>
+    /// 仅读取时首条数据的一基逻辑行号，默认紧随标题
+    /// </summary>
+    public int? DataStartRow { get; set; }
+
+    /// <summary>
+    /// 按序号忽略标题大小写，不改变对象属性名称
+    /// </summary>
+    public bool IgnoreHeaderCase { get; set; }
+
+    /// <summary>
+    /// 匹配时去掉标题两端空白，不改变字段内容
+    /// </summary>
+    public bool TrimHeaders { get; set; }
+
+    /// <summary>
+    /// 允许输入重复标题，按名称取首次出现的位置。默认拒绝
+    /// </summary>
+    public bool UseFirstDuplicate { get; set; }
+
+    /// <summary>
+    /// 仅对显式对象导出启用点分属性路径，默认关闭，最大八段
+    /// </summary>
+    public bool Flatten { get; set; }
+
+    /// <summary>
+    /// 绑定表头所在的一基逻辑行，无标题时表示最早数据行
+    /// </summary>
+    internal int HeaderRow => checked(SkipRows + LeadingRows.Count + 1);
+
+    /// <summary>
     /// 单字符分隔符，默认逗号
     /// </summary>
     public char Delimiter { get; set; } = ',';
 
     /// <summary>
-    /// 首条逻辑记录是否为表头，关闭后按位置映射
+    /// 前置记录之后是否有绑定表头，关闭后按位置映射
     /// </summary>
     public bool HasHeader { get; set; } = true;
 
@@ -87,6 +127,12 @@ public sealed class CsvOptions
             throw new ArgumentException("无效行尾。");
         if (NullToken == "" || Encoding == null || Save == null || Culture == null)
             throw new ArgumentException("编码、保存策略、区域和空值标记配置无效。");
+        if (
+            LeadingRows == null
+            || SkipRows < 0
+            || DataStartRow < checked(HeaderRow + (HasHeader ? 1 : 0))
+        )
+            throw new ArgumentException("起始行与标题范围冲突。");
         if (Columns != null && Ignore.Count != 0)
             throw new ArgumentException("显式列已限定成员，不能同时指定忽略项。");
     }

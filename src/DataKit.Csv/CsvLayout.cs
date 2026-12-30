@@ -31,9 +31,24 @@ internal sealed class CsvLayout
     private readonly Type type;
 
     /// <summary>
-    /// 反射成员按映射顺序缓存
+    /// 一次导出的属性访问器
     /// </summary>
-    private readonly PropertyInfo?[] properties;
+    private readonly Func<object, object?>[] getters;
+
+    /// <summary>
+    /// 一次导入的属性赋值器
+    /// </summary>
+    private readonly Action<object, object?>[] setters;
+
+    /// <summary>
+    /// 导入时的字段类型
+    /// </summary>
+    private readonly Type[] destinations;
+
+    /// <summary>
+    /// 允许按位置选列时由首条数据确定原始宽度
+    /// </summary>
+    private bool bindPositions;
 
     /// <summary>
     /// 表格来源或接收表
@@ -66,7 +81,18 @@ internal sealed class CsvLayout
     /// <summary>
     /// 导出的实际标题，含可选的公式防护
     /// </summary>
-    internal string[] Titles => maps.Select(m => Protect(m.Header)).ToArray();
+    private string[] Titles => maps.Select(m => Protect(m.Header)).ToArray();
+
+    /// <summary>
+    /// 普通写入、追加和轮换共用的全部前置记录
+    /// </summary>
+    internal string[][] Prefix { get; } = Array.Empty<string[]>();
+
+    /// <summary>
+    /// 标题比较与成员名称比较相互独立
+    /// </summary>
+    private StringComparer Comparer =>
+        options.IgnoreHeaderCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
     #endregion
 
     #region Ctor
@@ -120,24 +146,65 @@ internal sealed class CsvLayout
         if (table != null && reading && table.Columns.Count == 0)
             foreach (var m in maps)
                 table.Columns.Add(m.MemberName);
-        properties = new PropertyInfo?[maps.Length];
+        getters =
+            !reading && table == null && !type.IsArray
+                ? new Func<object, object?>[maps.Length]
+                : Array.Empty<Func<object, object?>>();
+        setters =
+            reading && table == null && !type.IsArray
+                ? new Action<object, object?>[maps.Length]
+                : Array.Empty<Action<object, object?>>();
+        destinations = reading ? new Type[maps.Length] : Array.Empty<Type>();
         for (int i = 0; i < maps.Length; i++)
         {
             var name = maps[i].MemberName;
             if (table != null)
             {
-                if (!table.Columns.Contains(name))
-                    throw new ArgumentException("找不到映射的数据列：" + name);
+                var column =
+                    table.Columns[name]
+                    ?? throw new ArgumentException("找不到映射的数据列：" + name);
+                if (reading)
+                    destinations[i] = column.DataType;
             }
             else if (!type.IsArray)
-                properties[i] =
-                    members.SingleOrDefault(p => p.Name == name)
-                    ?? throw new ArgumentException("找不到可用的公开属性：" + name);
+            {
+                if (reading)
+                {
+                    var property =
+                        members.SingleOrDefault(p => p.Name == name)
+                        ?? throw new ArgumentException("找不到可写属性：" + name);
+                    setters[i] = CsvAccess.Setter(property);
+                    destinations[i] = property.PropertyType;
+                }
+                else
+                    getters[i] = CsvAccess.Getter(
+                        members,
+                        name,
+                        options.Flatten && options.Columns != null,
+                        options.Converters.ContainsKey(name)
+                    );
+            }
         }
         Width = maps.Length;
         positions = Enumerable.Range(0, Width).ToArray();
+        bindPositions =
+            reading && !options.HasHeader && maps.Any(m => m.SourceIndex != null || !m.Required);
+        var titles = Titles;
         if (Width > 0)
-            CheckTitles(Titles);
+            IndexTitles(titles, false);
+        if (!reading)
+        {
+            var lines = new List<string[]>();
+            foreach (var line in options.LeadingRows)
+            {
+                if (line == null || line.Length == 0 || line.Any(v => v == null))
+                    throw new ArgumentException("前置记录必须包含非空引用字段。");
+                lines.Add(line.Select(Protect).ToArray());
+            }
+            if (options.HasHeader)
+                lines.Add(titles);
+            Prefix = lines.ToArray();
+        }
         if (options.NullToken != null && Protect(options.NullToken) != options.NullToken)
             throw new ArgumentException("启用公式防护后不能使用危险前缀的空值标记。");
     }
@@ -145,42 +212,58 @@ internal sealed class CsvLayout
 
     #region 列校验
     /// <summary>
-    /// 检查空标题和重复标题
+    /// 规范化匹配键，保留原始字段
     /// </summary>
-    /// <param name="titles">实际列名称</param>
-    private void CheckTitles(string[] titles)
+    /// <param name="title">原始标题</param>
+    /// <returns>匹配用标题</returns>
+    private string Key(string title) => options.TrimHeaders ? title.Trim() : title;
+
+    /// <summary>
+    /// 输出始终要求标题唯一，读取可保留首个同名位置
+    /// </summary>
+    /// <param name="titles">一行标题</param>
+    /// <param name="input">是否允许使用输入重名策略</param>
+    /// <returns>标题到零基物理列号的映射</returns>
+    private Dictionary<string, int> IndexTitles(string[] titles, bool input)
     {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var index = new Dictionary<string, int>(Comparer);
         for (int i = 0; i < titles.Length; i++)
         {
-            if (string.IsNullOrWhiteSpace(titles[i]))
+            var name = Key(titles[i]);
+            if (string.IsNullOrWhiteSpace(name))
                 throw new DataKitException(
                     DataErrorCode.MissingColumn,
                     "表头不能为空。",
                     filePath: path,
-                    location: new(1, i + 1)
+                    location: new(options.HeaderRow, i + 1)
                 );
-            if (!seen.Add(titles[i]))
+            if (index.ContainsKey(name))
+            {
+                if (input && options.UseFirstDuplicate)
+                    continue;
                 throw new DataKitException(
                     DataErrorCode.DuplicateColumn,
                     "表头重复。",
                     filePath: path,
-                    location: new(1, i + 1, titles[i])
+                    location: new(options.HeaderRow, i + 1, titles[i])
                 );
+            }
+            index.Add(name, i);
         }
+        return index;
     }
 
     /// <summary>
-    /// 绑定表头，允许对象忽略额外列
+    /// 动态表按物理顺序推断，数组保留所有位置
     /// </summary>
-    /// <param name="titles">输入标题</param>
+    /// <param name="titles">文件中的绑定表头</param>
     internal void Bind(string[] titles)
     {
-        CheckTitles(titles);
+        var index = IndexTitles(titles, true);
         Width = titles.Length;
         if (maps.Length == 0)
         {
-            Infer(titles);
+            Infer(titles.Select(Key).ToArray(), index);
             return;
         }
         if (type.IsArray && titles.Length != maps.Length)
@@ -188,20 +271,55 @@ internal sealed class CsvLayout
                 DataErrorCode.ColumnMismatch,
                 "数组列数不匹配。",
                 filePath: path,
-                location: new(1)
+                location: new(options.HeaderRow)
             );
-        var expected = Titles;
+        Locate(index, options.HeaderRow);
+    }
+
+    /// <summary>
+    /// 显式位置优先，其次主标题、声明顺序中的第一个可用别名
+    /// </summary>
+    /// <param name="index">标题索引，无表头时为空</param>
+    /// <param name="row">用于错误定位的逻辑行号</param>
+    private void Locate(Dictionary<string, int>? index, long row)
+    {
+        var used = new HashSet<int>();
         for (int i = 0; i < maps.Length; i++)
         {
-            int index = Array.IndexOf(titles, expected[i]);
-            if (index < 0)
+            var m = maps[i];
+            int at = m.SourceIndex ?? m.Index;
+            if (index != null && m.SourceIndex == null)
+            {
+                if (!index.TryGetValue(Key(Protect(m.Header)), out at))
+                {
+                    at = -1;
+                    foreach (var alias in m.Aliases)
+                        if (index.TryGetValue(Key(Protect(alias)), out var found))
+                        {
+                            at = found;
+                            break;
+                        }
+                }
+            }
+            if (at < 0 || at >= Width)
+            {
+                if (m.Required)
+                    throw new DataKitException(
+                        DataErrorCode.MissingColumn,
+                        "缺少映射列。",
+                        filePath: path,
+                        location: new(row, columnName: m.Header, memberPath: m.MemberName)
+                    );
+                at = -1;
+            }
+            else if (!used.Add(at))
                 throw new DataKitException(
-                    DataErrorCode.MissingColumn,
-                    "缺少映射列。",
+                    DataErrorCode.DuplicateColumn,
+                    "多个成员指向同一输入列。",
                     filePath: path,
-                    location: new(1, columnName: expected[i], memberPath: maps[i].MemberName)
+                    location: new(row, at + 1, m.Header, memberPath: m.MemberName)
                 );
-            positions[i] = index;
+            positions[i] = at;
         }
     }
 
@@ -209,11 +327,15 @@ internal sealed class CsvLayout
     /// 根据首条记录生成数组或字符串表格列
     /// </summary>
     /// <param name="names">原始名称</param>
-    private void Infer(string[] names)
+    /// <param name="index">动态表去重使用的首个位置</param>
+    private void Infer(string[] names, Dictionary<string, int>? index = null)
     {
         maps = names
             .Select((n, i) => new ColumnMap(i, n))
-            .Where(m => !options.Ignore.Contains(m.MemberName))
+            .Where(m =>
+                !options.Ignore.Contains(m.MemberName)
+                && (table == null || index == null || index[m.MemberName] == m.Index)
+            )
             .ToArray();
         positions = maps.Select(m => m.Index).ToArray();
         if (table != null)
@@ -228,6 +350,12 @@ internal sealed class CsvLayout
     /// <param name="row">逻辑行号</param>
     internal void CheckWidth(int width, long row)
     {
+        if (bindPositions)
+        {
+            Width = width;
+            Locate(null, row);
+            bindPositions = false;
+        }
         if (Width == 0 && width > 0)
         {
             Width = width;
@@ -261,13 +389,15 @@ internal sealed class CsvLayout
         {
             var m = maps[i];
             var index = positions[i];
+            if (index < 0 && m.MissingValue == null)
+                continue;
             var dest =
-                table != null ? table.Columns[m.MemberName]!.DataType
-                : type.IsArray ? type.GetElementType()!
-                : properties[i]!.PropertyType;
+                type.IsArray ? type.GetElementType()!
+                : destinations.Length == 0 ? typeof(string)
+                : destinations[i];
             try
             {
-                string? text = Unescape(fields[index]);
+                string? text = index < 0 ? m.MissingValue : Unescape(fields[index]);
                 object? value;
                 if (text == null && table != null)
                     value = DBNull.Value;
@@ -292,7 +422,7 @@ internal sealed class CsvLayout
                 else if (type.IsArray)
                     ((IList)target).Add(value);
                 else
-                    properties[i]!.SetValue(target, value);
+                    setters[i](target, value);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -323,7 +453,15 @@ internal sealed class CsvLayout
                 object? value =
                     record is DataRow data ? data[m.MemberName]
                     : type.IsArray ? ((IList)record)[i]
-                    : properties[i]!.GetValue(record);
+                    : getters[i](record);
+                if (
+                    options.Flatten
+                    && options.Columns != null
+                    && table == null
+                    && value is IEnumerable and not string
+                    && !options.Converters.ContainsKey(m.MemberName)
+                )
+                    throw new InvalidCastException("集合需要显式转换器。");
                 if (value is null or DBNull)
                 {
                     fields[i] = options.NullToken ?? "";
@@ -381,7 +519,7 @@ internal sealed class CsvLayout
             "字段转换失败。",
             (error as DataKitException)?.InnerException ?? error,
             path,
-            new(row, index + 1, map.Header, memberPath: map.MemberName)
+            new(row, index < 0 ? null : index + 1, map.Header, memberPath: map.MemberName)
         );
     #endregion
 

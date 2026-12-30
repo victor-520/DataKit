@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace DataKit.Core.Tabular;
 
@@ -8,6 +10,26 @@ namespace DataKit.Core.Tabular;
 public sealed class ColumnMap
 {
     #region Prop
+    /// <summary>
+    /// 主标题缺失时按顺序尝试的输入名称
+    /// </summary>
+    public IReadOnlyList<string> Aliases { get; private set; } = Array.Empty<string>();
+
+    /// <summary>
+    /// 指定时优先按零基物理位置读取
+    /// </summary>
+    public int? SourceIndex { get; private set; }
+
+    /// <summary>
+    /// 是否要求输入存在该列，不约束单元格内容
+    /// </summary>
+    public bool Required { get; private set; } = true;
+
+    /// <summary>
+    /// 可选列缺失时按目标类型转换的文本，空引用表示保留初始值
+    /// </summary>
+    public string? MissingValue { get; private set; }
+
     /// <summary>
     /// 从 0 开始的列索引
     /// </summary>
@@ -67,6 +89,39 @@ public sealed class ColumnMap
         Header = header ?? memberName;
         Format = format;
         AsText = asText;
+    }
+    #endregion
+
+    #region 输入映射
+    /// <summary>
+    /// 复制并替换读取规则，保留原输出索引和格式。当前由 CSV 消费
+    /// </summary>
+    /// <param name="aliases">按优先级排列的别名</param>
+    /// <param name="sourceIndex">零基物理位置，优先于所有名称</param>
+    /// <param name="required">缺列时是否报错</param>
+    /// <param name="missingValue">可选列缺失时使用的文本</param>
+    /// <returns>独立映射</returns>
+    public ColumnMap WithInput(
+        IEnumerable<string>? aliases = null,
+        int? sourceIndex = null,
+        bool required = true,
+        string? missingValue = null
+    )
+    {
+        if (sourceIndex < 0 || sourceIndex == int.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(sourceIndex));
+        if (required && missingValue != null)
+            throw new ArgumentException("必填列不能指定缺列默认值。");
+        var names = aliases?.ToArray() ?? Array.Empty<string>();
+        if (names.Any(string.IsNullOrWhiteSpace))
+            throw new ArgumentException("别名不能为空。", nameof(aliases));
+        return new ColumnMap(Index, MemberName, Header, Format, AsText)
+        {
+            Aliases = Array.AsReadOnly(names),
+            SourceIndex = sourceIndex,
+            Required = required,
+            MissingValue = missingValue,
+        };
     }
     #endregion
 }

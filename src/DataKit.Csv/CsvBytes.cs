@@ -28,6 +28,18 @@ internal sealed class CsvBytes : Stream
     /// 缓冲区内下一字节的位置
     /// </summary>
     private int offset;
+
+#if NETFRAMEWORK
+    /// <summary>
+    /// 旧框架的 StreamReader 不在 EOF 刷新解码器，独立验证跨块及末尾字节
+    /// </summary>
+    private readonly Decoder validator;
+
+    /// <summary>
+    /// 每个输入流复用一个固定大小的验证缓冲区
+    /// </summary>
+    private readonly char[] scratch;
+#endif
     #endregion
 
     #region Prop
@@ -58,16 +70,52 @@ internal sealed class CsvBytes : Stream
     /// <param name="source">原始输入</param>
     /// <param name="prefix">探测字节</param>
     /// <param name="skip">标记长度</param>
-    private CsvBytes(Stream source, byte[] prefix, int skip)
+    /// <param name="encoding">已启用异常回退的正文编码</param>
+    private CsvBytes(Stream source, byte[] prefix, int skip, Encoding encoding)
     {
         this.source = source;
         this.prefix = prefix;
         offset = skip;
+#if NETFRAMEWORK
+        validator = encoding.GetDecoder();
+        scratch = new char[encoding.GetMaxCharCount(16384)];
+#endif
     }
     #endregion
 
     #region Override Stream
     /// <inheritdoc />
+#if NETFRAMEWORK
+    public override int Read(byte[] buffer, int start, int count)
+    {
+        int n =
+            offset < prefix.Length
+                ? CopyPrefix(buffer, start, count)
+                : source.Read(buffer, start, count);
+        if (count > 0)
+            validator.GetChars(buffer, start, n, scratch, 0, n == 0);
+        return n;
+    }
+
+    /// <inheritdoc />
+    public override async Task<int> ReadAsync(
+        byte[] buffer,
+        int start,
+        int count,
+        CancellationToken cancellationToken
+    )
+    {
+        int n =
+            offset < prefix.Length
+                ? CopyPrefix(buffer, start, count)
+                : await source
+                    .ReadAsync(buffer, start, count, cancellationToken)
+                    .ConfigureAwait(false);
+        if (count > 0)
+            validator.GetChars(buffer, start, n, scratch, 0, n == 0);
+        return n;
+    }
+#else
     public override int Read(byte[] buffer, int start, int count) =>
         offset < prefix.Length
             ? CopyPrefix(buffer, start, count)
@@ -83,6 +131,7 @@ internal sealed class CsvBytes : Stream
         offset < prefix.Length
             ? Task.FromResult(CopyPrefix(buffer, start, count))
             : source.ReadAsync(buffer, start, count, cancellationToken);
+#endif
 
     /// <inheritdoc />
     public override void Flush() { }
@@ -132,7 +181,12 @@ internal sealed class CsvBytes : Stream
         }
         Array.Resize(ref prefix, size);
         var (encoding, skip) = EncodingResolver.ResolveRead(prefix, options, path);
-        return new StreamReader(new CsvBytes(source, prefix, skip), encoding, false, 16384);
+        return new StreamReader(
+            new CsvBytes(source, prefix, skip, encoding),
+            encoding,
+            false,
+            16384
+        );
     }
 
     /// <summary>

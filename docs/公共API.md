@@ -1,6 +1,6 @@
 # DataKit 1.0.0 公共 API 审查清单
 
-P16 新增 CSV 会话与选项两个类型、33 个公开成员，合计 **38 个类型、331 个成员**。见[持续写入示例与提交边界](P16验证报告.md)。原服务接口签名保留。P12 旧包不含 P14 至 P16 新入口。见[阶段验证](阶段进度.md#p15-历史配置兼容性)及[调用示例](迁移指南.md#p15-历史配置互读)。
+P17 增加 20 个公开成员，沿用 P16 的类型和服务签名，合计 **38 个类型、351 个成员**。见[编码和映射示例](使用指南.md#p17-编码与探测)及[持续写入示例与提交边界](P16验证报告.md)。原服务接口签名保留。P12 旧包不含 P14 至 P17 新入口。见[阶段验证](阶段进度.md#p15-历史配置兼容性)及[调用示例](迁移指南.md#p15-历史配置互读)。
 
 ## 选择调用方式
 
@@ -57,14 +57,14 @@ var imported = await DataResult.RunAsync(async () =>
 
 | 包 | 类型 | 成员 | 调用入口 |
 | --- | ---: | ---: | --- |
-| DataKit.Core | 9 | 55 | 列映射、编码和保存策略、错误分类、位置与操作结果 |
-| DataKit.Csv | 9 | 98 | CsvData、ICsvService、CsvWriteSession |
+| DataKit.Core | 9 | 68 | 列映射、编码和保存策略、错误分类、位置与操作结果 |
+| DataKit.Csv | 9 | 105 | CsvData、ICsvService、CsvWriteSession |
 | DataKit.Excel | 10 | 87 | ExcelData、IExcelService、ExcelRows、ExcelTemplate |
 | DataKit.Json | 5 | 46 | JsonData、IJsonSerializer、IJsonService |
 | DataKit.Xml | 5 | 45 | XmlData、IXmlService、XmlNodes |
 | DataKit | 0 | 0 | 传递引入四个格式包 |
 
-使用 Roslyn 读取各目标 DLL 的公开声明，按包、类型和签名排序。逐个列出构造函数（含隐式公开无参构造）、重载、转换运算符、枚举值和属性。属性只显示公开访问器并计为一个成员，不重复计算继承成员。以下为签名表示，保留可空标注、参数名、默认参数和泛型约束。配置属性的初始值、异常和流生命周期见[架构设计](架构设计.md)及包内 XML 文档。
+原清单使用 Roslyn 读取各目标 DLL 的公开声明。P17 按源码补充签名，并通过双框架 Release 程序集元数据核对各模块数量。逐个列出构造函数（含隐式公开无参构造）、重载、转换运算符、枚举值和属性。属性只显示公开访问器并计为一个成员，不重复计算继承成员。以下为签名表示，保留可空标注、参数名、默认参数和泛型约束。配置属性的初始值、异常和流生命周期见[架构设计](架构设计.md)及包内 XML 文档。
 
 ## DataKit.Core
 
@@ -145,6 +145,11 @@ public sealed class DataKit.Core.IO.FileSaveOptions
 
 public sealed class DataKit.Core.Tabular.ColumnMap
 {
+    public System.Collections.Generic.IReadOnlyList<string> Aliases { get; }
+    public int? SourceIndex { get; }
+    public bool Required { get; }
+    public string? MissingValue { get; }
+    public DataKit.Core.Tabular.ColumnMap WithInput(System.Collections.Generic.IEnumerable<string>? aliases = null, int? sourceIndex = null, bool required = true, string? missingValue = null);
     public bool AsText { get; }
     public ColumnMap(int index, string memberName, string? header = null, string? format = null, bool asText = false);
     public int Index { get; }
@@ -155,6 +160,14 @@ public sealed class DataKit.Core.Tabular.ColumnMap
 
 public sealed class DataKit.Core.Text.TextEncodingOptions
 {
+    public static DataKit.Core.Text.TextEncodingOptions Utf8 { get; }
+    public static DataKit.Core.Text.TextEncodingOptions Utf8Bom { get; }
+    public static DataKit.Core.Text.TextEncodingOptions Utf16Le { get; }
+    public static DataKit.Core.Text.TextEncodingOptions Utf16Be { get; }
+    public static DataKit.Core.Text.TextEncodingOptions Gb2312 { get; }
+    public static DataKit.Core.Text.TextEncodingOptions Gbk { get; }
+    public static DataKit.Core.Text.TextEncodingOptions Gb18030 { get; }
+    public static (System.Text.Encoding? Suggested, bool HasBom, System.Collections.Generic.IReadOnlyList<int> Matches, int? Utf16Hint) Detect(byte[] bytes, System.Collections.Generic.IEnumerable<System.Text.Encoding> candidates, System.Text.Encoding? fallback = null);
     public bool EmitBom { get; set; }
     public System.Text.Encoding? Encoding { get; set; }
     public TextEncodingOptions();
@@ -197,6 +210,13 @@ public sealed class DataKit.Csv.CsvInput
 
 public sealed class DataKit.Csv.CsvOptions
 {
+    public System.Collections.Generic.IReadOnlyList<string[]> LeadingRows { get; set; }
+    public int SkipRows { get; set; }
+    public int? DataStartRow { get; set; }
+    public bool TrimHeaders { get; set; }
+    public bool IgnoreHeaderCase { get; set; }
+    public bool UseFirstDuplicate { get; set; }
+    public bool Flatten { get; set; }
     public bool HasHeader { get; set; }
     public bool ProtectFormulas { get; set; }
     public char Delimiter { get; set; }

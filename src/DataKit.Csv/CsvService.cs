@@ -270,20 +270,33 @@ public sealed class CsvService : ICsvService
                 : null;
         using var csv = OpenCsv(source.Text ?? reader!, options);
         long row = 0;
+        int headerRow = options.HeaderRow;
+        var dataStart = options.DataStartRow ?? headerRow;
         string[]? fields = null;
         while (await Next(csv, path, row + 1, asyncIO, token).ConfigureAwait(false))
         {
             row++;
-            if (row == 1 && options.HasHeader)
+            if (row < headerRow)
+                continue;
+            if (row == headerRow && options.HasHeader)
             {
                 layout.Bind(Fields(csv));
                 continue;
             }
+            if (row < dataStart)
+                continue;
             layout.CheckWidth(csv.FieldCount, row);
             // 行宽已校验，Decode 只读取字段，缓冲区由本次枚举独享。
             fields ??= new string[csv.FieldCount];
             yield return layout.Decode<T>(Fields(csv, fields), row);
         }
+        if (row > 0 && options.HasHeader && row < headerRow)
+            throw new DataKitException(
+                DataErrorCode.MissingColumn,
+                "未找到绑定表头。",
+                filePath: path,
+                location: new(headerRow)
+            );
     }
 
     /// <summary>
@@ -511,15 +524,25 @@ public sealed class CsvService : ICsvService
         while (await Next(csv, path, count + 1, asyncIO, ct).ConfigureAwait(false))
         {
             count++;
-            if (count == 1 && options.HasHeader && !Fields(csv).SequenceEqual(layout.Titles))
-                throw new DataKitException(
-                    DataErrorCode.ColumnMismatch,
-                    "追加表头与原文件不一致。",
-                    filePath: path,
-                    location: new(1)
-                );
+            if (count <= layout.Prefix.Length)
+            {
+                if (!Fields(csv).SequenceEqual(layout.Prefix[(int)count - 1]))
+                    throw new DataKitException(
+                        DataErrorCode.ColumnMismatch,
+                        "追加表头与原文件不一致。",
+                        filePath: path,
+                        location: new(count)
+                    );
+                continue;
+            }
             layout.CheckWidth(csv.FieldCount, count);
         }
+        if (count > 0 && count < layout.Prefix.Length)
+            throw new DataKitException(
+                DataErrorCode.ColumnMismatch,
+                "历史文件标题不完整。",
+                filePath: path
+            );
         if (count > 0)
         {
             var ending = await Ending(stream, encoding, ct).ConfigureAwait(false);
@@ -545,6 +568,7 @@ public sealed class CsvService : ICsvService
                 Separator = options.Delimiter,
                 HasHeader = false,
                 NewLine = newline,
+                ValidateFieldCount = options.LeadingRows.Count == 0,
             },
             true
         );
@@ -636,10 +660,13 @@ public sealed class CsvService : ICsvService
                 csv.EndRecord();
         }
         token.ThrowIfCancellationRequested();
-        if (count == 0 && options.HasHeader)
+        if (count == 0)
         {
-            await WriteRow(layout.Titles).ConfigureAwait(false);
-            count++;
+            foreach (var line in layout.Prefix)
+            {
+                await WriteRow(line).ConfigureAwait(false);
+                count++;
+            }
         }
         await foreach (var item in rows.WithCancellation(token).ConfigureAwait(false))
         {

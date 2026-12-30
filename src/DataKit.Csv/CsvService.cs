@@ -445,34 +445,15 @@ public sealed class CsvService : ICsvService
             {
                 if (append && stream.Length > 0)
                 {
-                    using var reader = await CsvBytes
-                        .Open(stream, options.Encoding, path, asyncIO, ct)
-                        .ConfigureAwait(false);
-                    encoding = reader.CurrentEncoding;
-                    using var csv = OpenCsv(reader, options);
-                    while (await Next(csv, path, count + 1, asyncIO, ct).ConfigureAwait(false))
-                    {
-                        count++;
-                        if (
-                            count == 1
-                            && options.HasHeader
-                            && !Fields(csv).SequenceEqual(layout.Titles)
+                    (encoding, count, separator, newline) = await Inspect(
+                            stream,
+                            layout,
+                            options,
+                            path,
+                            asyncIO,
+                            ct
                         )
-                            throw new DataKitException(
-                                DataErrorCode.ColumnMismatch,
-                                "追加表头与原文件不一致。",
-                                filePath: path,
-                                location: new(1)
-                            );
-                        layout.CheckWidth(csv.FieldCount, count);
-                    }
-                    if (count > 0)
-                    {
-                        var ending = await Ending(stream, encoding, ct).ConfigureAwait(false);
-                        separator = ending == null;
-                        newline = ending ?? newline;
-                    }
-                    stream.Position = stream.Length;
+                        .ConfigureAwait(false);
                 }
                 using var writer = new StreamWriter(stream, encoding, 16384, true);
                 await Emit(writer, rows, layout, options, count, separator, newline, asyncIO, ct)
@@ -493,6 +474,93 @@ public sealed class CsvService : ICsvService
                 ? DataFile.AppendAsync(path, WriteBytes, token)
                 : DataFile.SaveAsync(path, WriteBytes, options.Save, token);
         return StreamGuard.UseAsync(target.Stream!, FileAccess.Write, WriteBytes, token);
+    }
+
+    /// <summary>
+    /// 流式验证历史文件并定位追加点，调用方须持有独占流
+    /// </summary>
+    /// <param name="stream">非空文件流</param>
+    /// <param name="layout">输出列映射</param>
+    /// <param name="options">格式约定</param>
+    /// <param name="path">诊断路径</param>
+    /// <param name="asyncIO">是否异步读取</param>
+    /// <param name="ct">取消令牌</param>
+    /// <returns>严格编码、逻辑行数、是否缺行尾和续写行尾</returns>
+    internal static async Task<(
+        Encoding Encoding,
+        long Count,
+        bool Separator,
+        string NewLine
+    )> Inspect(
+        Stream stream,
+        CsvLayout layout,
+        CsvOptions options,
+        string? path,
+        bool asyncIO,
+        CancellationToken ct
+    )
+    {
+        long count = 0;
+        bool separator = false;
+        string newline = options.NewLine;
+        using var reader = await CsvBytes
+            .Open(stream, options.Encoding, path, asyncIO, ct)
+            .ConfigureAwait(false);
+        var encoding = reader.CurrentEncoding;
+        using var csv = OpenCsv(reader, options);
+        while (await Next(csv, path, count + 1, asyncIO, ct).ConfigureAwait(false))
+        {
+            count++;
+            if (count == 1 && options.HasHeader && !Fields(csv).SequenceEqual(layout.Titles))
+                throw new DataKitException(
+                    DataErrorCode.ColumnMismatch,
+                    "追加表头与原文件不一致。",
+                    filePath: path,
+                    location: new(1)
+                );
+            layout.CheckWidth(csv.FieldCount, count);
+        }
+        if (count > 0)
+        {
+            var ending = await Ending(stream, encoding, ct).ConfigureAwait(false);
+            separator = ending == null;
+            newline = ending ?? newline;
+        }
+        stream.Position = stream.Length;
+        return (encoding, count, separator, newline);
+    }
+
+    /// <summary>
+    /// 为普通输出和持续会话统一创建转义引擎
+    /// </summary>
+    /// <param name="text">文本目标</param>
+    /// <param name="options">格式约定</param>
+    /// <param name="newline">实际行尾</param>
+    /// <returns>保持文本目标打开的引擎</returns>
+    internal static CsvWriter CreateWriter(TextWriter text, CsvOptions options, string newline) =>
+        CsvWriter.Create(
+            text,
+            new CsvWriterOptions
+            {
+                Separator = options.Delimiter,
+                HasHeader = false,
+                NewLine = newline,
+            },
+            true
+        );
+
+    /// <summary>
+    /// 写入字段并保留单列空串记录
+    /// </summary>
+    /// <param name="csv">转义引擎</param>
+    /// <param name="fields">已完成格式转换的字段</param>
+    internal static void WriteFields(CsvWriter csv, string[] fields)
+    {
+        for (int i = 0; i < fields.Length; i++)
+            csv.WriteField(
+                fields[i],
+                fields.Length == 1 && fields[i] == "" ? CsvQuoting.Always : CsvQuoting.WhenNeeded
+            );
     }
 
     /// <summary>
@@ -558,25 +626,10 @@ public sealed class CsvService : ICsvService
         CancellationToken token
     )
     {
-        using var csv = CsvWriter.Create(
-            text,
-            new CsvWriterOptions
-            {
-                Separator = options.Delimiter,
-                HasHeader = false,
-                NewLine = newline,
-            },
-            true
-        );
+        using var csv = CreateWriter(text, options, newline);
         async ValueTask WriteRow(string[] fields)
         {
-            for (int i = 0; i < fields.Length; i++)
-                csv.WriteField(
-                    fields[i],
-                    fields.Length == 1 && fields[i] == ""
-                        ? CsvQuoting.Always
-                        : CsvQuoting.WhenNeeded
-                );
+            WriteFields(csv, fields);
             if (asyncIO)
                 await csv.EndRecordAsync(token).ConfigureAwait(false);
             else

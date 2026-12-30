@@ -17,6 +17,72 @@ public static class CsvData
     public static ICsvService Default { get; } = new CsvService();
     #endregion
 
+    #region 持续写入
+    /// <summary>
+    /// 独占打开记录追加会话，已有文件先完整校验
+    /// </summary>
+    /// <typeparam name="T">对象、数组或列表行类型</typeparam>
+    /// <param name="path">文件路径，父目录须存在</param>
+    /// <param name="options">会话设置，默认直接写入</param>
+    /// <param name="token">打开阶段取消令牌</param>
+    /// <returns>调用方负责释放的写入器</returns>
+    public static CsvWriteSession<T> OpenWriter<T>(
+        string path,
+        CsvSessionOptions? options = null,
+        CancellationToken token = default
+    ) => OpenWriterAsync<T>(path, options, token).GetAwaiter().GetResult();
+
+    /// <summary>
+    /// 异步独占打开记录追加会话，已有文件先完整校验
+    /// </summary>
+    /// <typeparam name="T">对象、数组或列表行类型</typeparam>
+    /// <param name="path">文件路径，父目录须存在</param>
+    /// <param name="options">会话设置，默认直接写入</param>
+    /// <param name="token">打开阶段取消令牌</param>
+    /// <returns>调用方负责释放的写入器</returns>
+    public static Task<CsvWriteSession<T>> OpenWriterAsync<T>(
+        string path,
+        CsvSessionOptions? options = null,
+        CancellationToken token = default
+    ) => CsvWriteSession<T>.Open(path, null, options ?? new(), token);
+
+    /// <summary>
+    /// 独占打开表行追加会话，已有文件先完整校验
+    /// </summary>
+    /// <param name="path">文件路径，父目录须存在</param>
+    /// <param name="schema">提供列定义的源表，调用方保留所有权</param>
+    /// <param name="options">会话设置，默认直接写入</param>
+    /// <param name="token">打开阶段取消令牌</param>
+    /// <returns>调用方负责释放的写入器</returns>
+    public static CsvWriteSession<DataRow> OpenTableWriter(
+        string path,
+        DataTable schema,
+        CsvSessionOptions? options = null,
+        CancellationToken token = default
+    ) => OpenTableWriterAsync(path, schema, options, token).GetAwaiter().GetResult();
+
+    /// <summary>
+    /// 异步独占打开表行追加会话，已有文件先完整校验
+    /// </summary>
+    /// <param name="path">文件路径，父目录须存在</param>
+    /// <param name="schema">提供列定义的源表，调用方保留所有权</param>
+    /// <param name="options">会话设置，默认直接写入</param>
+    /// <param name="token">打开阶段取消令牌</param>
+    /// <returns>调用方负责释放的写入器</returns>
+    public static Task<CsvWriteSession<DataRow>> OpenTableWriterAsync(
+        string path,
+        DataTable schema,
+        CsvSessionOptions? options = null,
+        CancellationToken token = default
+    ) =>
+        CsvWriteSession<DataRow>.Open(
+            path,
+            schema ?? throw new System.ArgumentNullException(nameof(schema)),
+            options ?? new(),
+            token
+        );
+    #endregion
+
     #region 记录与表格读写
     /// <inheritdoc cref="ICsvService.Read{T}(CsvInput,CsvOptions,CancellationToken)" />
     public static IEnumerable<T> Read<T>(

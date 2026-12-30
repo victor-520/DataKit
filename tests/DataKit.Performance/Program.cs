@@ -16,13 +16,18 @@ var root = Path.GetFullPath("artifacts/P10-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
 try
 {
+    if (args is ["p16"])
+    {
+        await CsvThroughput.Run(Path.Combine(root, "sample.csv"));
+        return;
+    }
     if (args is ["stress"])
     {
         await Stress.Run(root);
         return;
     }
     if (args.Length != 2 || args[0] is not ("csv" or "xlsx" or "json" or "xml"))
-        throw new ArgumentException("csv|xlsx|json|xml rows 或 stress");
+        throw new ArgumentException("csv|xlsx|json|xml rows 或 stress 或 p16");
     int count = int.Parse(args[1]);
     if (count is < 1 or > 1000000 || (args[0] is "json" or "xml" && count > 100000))
         throw new ArgumentOutOfRangeException(nameof(count));

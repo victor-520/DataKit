@@ -1,6 +1,6 @@
 # DataKit 1.0.0 公共 API 审查清单
 
-P15 在 P14 基础上增加 2 个 JsonOptions 属性和 1 个含 5 个方法的 XmlNodes 静态类，共 **36 个类型、298 个成员**。原服务接口签名保留。旧包不含 P14 结果模型和 P15 新入口。见[阶段验证](阶段进度.md#p15-历史配置兼容性)及[调用示例](迁移指南.md#p15-历史配置互读)。
+P16 新增 CSV 会话与选项两个类型、33 个公开成员，合计 **38 个类型、331 个成员**。见[持续写入示例与提交边界](P16验证报告.md)。原服务接口签名保留。P12 旧包不含 P14 至 P16 新入口。见[阶段验证](阶段进度.md#p15-历史配置兼容性)及[调用示例](迁移指南.md#p15-历史配置互读)。
 
 ## 选择调用方式
 
@@ -58,7 +58,7 @@ var imported = await DataResult.RunAsync(async () =>
 | 包 | 类型 | 成员 | 调用入口 |
 | --- | ---: | ---: | --- |
 | DataKit.Core | 9 | 55 | 列映射、编码和保存策略、错误分类、位置与操作结果 |
-| DataKit.Csv | 7 | 65 | CsvData、ICsvService |
+| DataKit.Csv | 9 | 98 | CsvData、ICsvService、CsvWriteSession |
 | DataKit.Excel | 10 | 87 | ExcelData、IExcelService、ExcelRows、ExcelTemplate |
 | DataKit.Json | 5 | 46 | JsonData、IJsonSerializer、IJsonService |
 | DataKit.Xml | 5 | 45 | XmlData、IXmlService、XmlNodes |
@@ -168,6 +168,10 @@ public sealed class DataKit.Core.Text.TextEncodingOptions
 public static class DataKit.Csv.CsvData
 {
     public static DataKit.Csv.ICsvService Default { get; }
+    public static DataKit.Csv.CsvWriteSession<System.Data.DataRow> OpenTableWriter(string path, System.Data.DataTable schema, DataKit.Csv.CsvSessionOptions? options = null, System.Threading.CancellationToken token = default);
+    public static System.Threading.Tasks.Task<DataKit.Csv.CsvWriteSession<System.Data.DataRow>> OpenTableWriterAsync(string path, System.Data.DataTable schema, DataKit.Csv.CsvSessionOptions? options = null, System.Threading.CancellationToken token = default);
+    public static DataKit.Csv.CsvWriteSession<T> OpenWriter<T>(string path, DataKit.Csv.CsvSessionOptions? options = null, System.Threading.CancellationToken token = default);
+    public static System.Threading.Tasks.Task<DataKit.Csv.CsvWriteSession<T>> OpenWriterAsync<T>(string path, DataKit.Csv.CsvSessionOptions? options = null, System.Threading.CancellationToken token = default);
     public static System.Collections.Generic.IAsyncEnumerable<T> ReadAsync<T>(DataKit.Csv.CsvInput source, DataKit.Csv.CsvOptions? options = null, System.Threading.CancellationToken token = default);
     public static System.Collections.Generic.IEnumerable<T> Read<T>(DataKit.Csv.CsvInput source, DataKit.Csv.CsvOptions? options = null, System.Threading.CancellationToken token = default);
     public static System.Data.DataTable ReadTable(DataKit.Csv.CsvInput source, System.Data.DataTable? schema = null, DataKit.Csv.CsvOptions? options = null, System.Threading.CancellationToken token = default);
@@ -232,6 +236,43 @@ public sealed class DataKit.Csv.CsvService : DataKit.Csv.ICsvService
     public void AppendTable(string path, System.Data.DataTable table, DataKit.Csv.CsvOptions? options = null, System.Threading.CancellationToken token = default);
     public void Write<T>(DataKit.Csv.CsvOutput target, System.Collections.Generic.IEnumerable<T> rows, DataKit.Csv.CsvOptions? options = null, System.Threading.CancellationToken token = default);
     public void WriteTable(DataKit.Csv.CsvOutput target, System.Data.DataTable table, DataKit.Csv.CsvOptions? options = null, System.Threading.CancellationToken token = default);
+}
+
+public sealed class DataKit.Csv.CsvSessionOptions
+{
+    public CsvSessionOptions();
+    public int BatchSize { get; set; }
+    public int Capacity { get; set; }
+    public int FlushEvery { get; set; }
+    public System.TimeSpan FlushInterval { get; set; }
+    public bool FlushToDisk { get; set; }
+    public DataKit.Csv.CsvOptions Format { get; set; }
+    public long MaxBytes { get; set; }
+    public System.TimeSpan MaxWait { get; set; }
+    public bool RotateDaily { get; set; }
+    public System.Func<string, System.DateTime, int, string>? RotationPath { get; set; }
+}
+
+public sealed class DataKit.Csv.CsvWriteSession<T> : System.IDisposable, System.IAsyncDisposable
+{
+    public long Accepted { get; }
+    public long DiskSynced { get; }
+    public System.Exception? Failure { get; }
+    public long Flushed { get; }
+    public long Pending { get; }
+    public long ValidatedRows { get; }
+    public long Written { get; }
+    public System.Threading.Tasks.Task CompleteAsync();
+    public void Dispose();
+    public System.Threading.Tasks.ValueTask DisposeAsync();
+    public void Flush(bool toDisk = false, System.Threading.CancellationToken token = default);
+    public System.Threading.Tasks.Task FlushAsync(bool toDisk = false, System.Threading.CancellationToken token = default);
+    public bool TryWrite(T item);
+    public void Write(T item, System.Threading.CancellationToken token = default);
+    public System.Threading.Tasks.ValueTask WriteAsync(T item, System.Threading.CancellationToken token = default);
+    public void WriteBatch(System.Collections.Generic.IEnumerable<T> rows, System.Threading.CancellationToken token = default);
+    public System.Threading.Tasks.Task WriteBatchAsync(System.Collections.Generic.IEnumerable<T> rows, System.Threading.CancellationToken token = default);
+    public System.Threading.Tasks.Task WriteBatchAsync(System.Collections.Generic.IAsyncEnumerable<T> rows, System.Threading.CancellationToken token = default);
 }
 
 public interface DataKit.Csv.ICsvConverter

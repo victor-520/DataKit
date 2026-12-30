@@ -18,6 +18,11 @@ internal static class DataFile
     private static readonly Dictionary<string, (SemaphoreSlim Gate, int Users)> Writers = new(
         StringComparer.OrdinalIgnoreCase
     );
+
+    /// <summary>
+    /// 持续会话预留的规范路径，与普通写入登记共用同一监视器
+    /// </summary>
+    private static readonly HashSet<string> Sessions = new(StringComparer.OrdinalIgnoreCase);
     #endregion
 
 
@@ -155,6 +160,8 @@ internal static class DataFile
         SemaphoreSlim gate;
         lock (Writers)
         {
+            if (Sessions.Contains(fullPath))
+                throw new IOException("路径已被持续写入会话占用。");
             if (!Writers.TryGetValue(fullPath, out var entry))
                 entry = (new SemaphoreSlim(1, 1), 0);
             gate = entry.Gate;
@@ -260,6 +267,34 @@ internal static class DataFile
     }
     #endregion
 
+
+    #region 持续写入
+    /// <summary>
+    /// 立即预留空闲路径，禁止普通写入排队至会话结束后覆盖数据
+    /// </summary>
+    /// <param name="path">文件路径</param>
+    /// <returns>供打开和释放使用的绝对路径</returns>
+    internal static string Reserve(string path)
+    {
+        var fullPath = GetFilePath(path);
+        lock (Writers)
+        {
+            if (Writers.ContainsKey(fullPath) || !Sessions.Add(fullPath))
+                throw new IOException("路径已有写入者。");
+        }
+        return fullPath;
+    }
+
+    /// <summary>
+    /// 关闭文件或打开失败后撤销预留
+    /// </summary>
+    /// <param name="fullPath">成功预留的绝对路径</param>
+    internal static void Release(string fullPath)
+    {
+        lock (Writers)
+            Sessions.Remove(fullPath);
+    }
+    #endregion
 
     #region 路径校验
     /// <summary>

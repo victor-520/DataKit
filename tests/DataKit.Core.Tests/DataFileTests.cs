@@ -47,6 +47,44 @@ public sealed class DataFileTests : IDisposable
 
     #region 文件提交
     /// <summary>
+    /// 模拟部分写入后的磁盘错误，核对异常、回滚、临时文件和后续重试
+    /// </summary>
+    /// <param name="append">为真时验证追加回滚，否则验证安全替换</param>
+    /// <param name="code">模拟的 Windows 写入故障或空间不足错误码</param>
+    /// <returns>重新提交并核对完成的任务</returns>
+    [Theory]
+    [InlineData(false, 29)]
+    [InlineData(false, 112)]
+    [InlineData(true, 29)]
+    [InlineData(true, 112)]
+    public async Task DiskFailure(bool append, int code)
+    {
+        File.WriteAllText(Target, "old");
+        var original = File.ReadAllBytes(Target);
+        var fault = new IOException("模拟磁盘错误", unchecked((int)0x80070000) | code);
+        Task Fail(Stream stream, CancellationToken token)
+        {
+            stream.Seek(0, SeekOrigin.End);
+            stream.WriteByte(7);
+            stream.Flush();
+            throw fault;
+        }
+        Assert.Same(
+            fault,
+            await Assert.ThrowsAsync<IOException>(() =>
+                append
+                    ? DataFile.AppendAsync(Target, Fail, default)
+                    : DataFile.SaveAsync(Target, Fail)
+            )
+        );
+        Assert.Equal(original, File.ReadAllBytes(Target));
+        Assert.Single(Directory.GetFiles(directory));
+        await DataFile.SaveAsync(Target, Write);
+        using var reopened = File.Open(Target, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        Assert.True(reopened.Length > 0);
+    }
+
+    /// <summary>
     /// 写入单个测试字节
     /// </summary>
     /// <param name="stream">写入目标</param>

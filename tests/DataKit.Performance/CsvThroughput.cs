@@ -19,7 +19,9 @@ internal static class CsvThroughput
     internal static async Task Run(string path)
     {
         Console.WriteLine(
-            "mode,rows,trial,ms,rowsPerSec,p50us,p95us,p99us,maxUs,allocated,wsBefore,wsAfter,handlesBefore,handlesAfter,bytes,actual,missing,duplicate,orderErrors,validatedHistory"
+            "mode,rows,trial,ms,rowsPerSec,p50us,p95us,p99us,maxUs,meanUs,"
+                + Metrics.Columns
+                + ",wsBefore,wsAfter,handlesBefore,handlesAfter,bytes,actual,missing,duplicate,orderErrors,validatedHistory"
         );
         foreach (string mode in new[] { "single", "batch", "session", "buffer" })
         {
@@ -52,7 +54,7 @@ internal static class CsvThroughput
         process.Refresh();
         long ws = process.WorkingSet64;
         int handles = process.HandleCount;
-        long allocated = GC.GetTotalAllocatedBytes(true);
+        var metrics = new Metrics(path, process);
         var timer = Stopwatch.StartNew();
         var writer = mode is "session" or "buffer"
             ? await CsvData.OpenWriterAsync<Sample>(
@@ -73,7 +75,7 @@ internal static class CsvThroughput
             }
         }
         timer.Stop();
-        allocated = GC.GetTotalAllocatedBytes(true) - allocated;
+        string counters = metrics.Finish(process, timer);
         process.Refresh();
         long after = process.WorkingSet64;
         int endHandles = process.HandleCount;
@@ -114,7 +116,7 @@ internal static class CsvThroughput
             ticks[(int)Math.Ceiling(ticks.Length * p) - 1] * 1e6 / Stopwatch.Frequency;
         Console.WriteLine(
             FormattableString.Invariant(
-                $"{mode},{n},{trial},{timer.Elapsed.TotalMilliseconds:F3},{n / timer.Elapsed.TotalSeconds:F0},{Us(.5):F2},{Us(.95):F2},{Us(.99):F2},{Us(1):F2},{allocated},{ws},{after},{handles},{endHandles},{new FileInfo(path).Length},{actual},0,0,0,{writer?.ValidatedRows}"
+                $"{mode},{n},{trial},{timer.Elapsed.TotalMilliseconds:F3},{n / timer.Elapsed.TotalSeconds:F0},{Us(.5):F2},{Us(.95):F2},{Us(.99):F2},{Us(1):F2},{ticks.Average() * 1e6 / Stopwatch.Frequency:F3},{counters},{ws},{after},{handles},{endHandles},{new FileInfo(path).Length},{actual},0,0,0,{writer?.ValidatedRows}"
             )
         );
     }

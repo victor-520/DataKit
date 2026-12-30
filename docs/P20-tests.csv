@@ -1,0 +1,13 @@
+framework,module,passed,failed,skipped,total
+net8.0,Core,23,0,0,23
+net8.0,Csv,86,0,0,86
+net8.0,Excel,34,0,0,34
+net8.0,Json,41,0,0,41
+net8.0,Xml,26,0,0,26
+net8.0,Integration,46,0,0,46
+net472,Core,23,0,0,23
+net472,Csv,86,0,0,86
+net472,Excel,34,0,0,34
+net472,Json,41,0,0,41
+net472,Xml,26,0,0,26
+net472,Integration,46,0,0,46

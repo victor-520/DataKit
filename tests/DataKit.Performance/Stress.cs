@@ -280,9 +280,15 @@ internal static class Stress
                 .CurrentDomain.GetAssemblies()
                 .Where(a => a.IsDynamic)
                 .ToArray();
+#if NETFRAMEWORK
+            Console.WriteLine(
+                $"namespaces={cardinality} dynamic={dynamicAssemblies.Length} live={GC.GetTotalMemory(true)}"
+            );
+#else
             Console.WriteLine(
                 $"namespaces={cardinality} dynamic={dynamicAssemblies.Length} permanent={dynamicAssemblies.Count(a => !a.IsCollectible)} live={GC.GetTotalMemory(true)}"
             );
+#endif
         }
     }
     #endregion

@@ -1,0 +1,50 @@
+[net8.0 contention]
+workers=1 rows=64 denied=1 races=20 gates=0 sessions=0 live=710800 ws=39407616 threads=17 handles=254 ms=279
+workers=2 rows=128 denied=2 races=20 gates=0 sessions=0 live=1084520 ws=43569152 threads=18 handles=259 ms=96
+workers=4 rows=256 denied=4 races=20 gates=0 sessions=0 live=2016544 ws=44392448 threads=19 handles=262 ms=111
+workers=8 rows=512 denied=8 races=20 gates=0 sessions=0 live=2339904 ws=49381376 threads=21 handles=270 ms=119
+workers=16 rows=1024 denied=16 races=20 gates=0 sessions=0 live=2346528 ws=55218176 threads=22 handles=272 ms=179
+[net8.0 stress]
+csv loops=0 live=1520328 handles=256 ws=53006336 gates=0
+csv loops=100 live=1524408 handles=256 ws=55894016 gates=0
+csv loops=200 live=1526968 handles=256 ws=56864768 gates=0
+json loops=0 live=3127296 handles=296 ws=63565824 gates=0
+json loops=100 live=3127576 handles=296 ws=64045056 gates=0
+json loops=200 live=3127576 handles=296 ws=64012288 gates=0
+xml loops=0 live=3247920 handles=315 ws=69967872 gates=0
+xml loops=100 live=3247072 handles=315 ws=67530752 gates=0
+xml loops=200 live=3247072 handles=315 ws=75644928 gates=0
+xlsx loops=0 live=1536944 handles=332 ws=80658432 gates=0
+xlsx loops=100 live=1537008 handles=332 ws=80510976 gates=0
+xlsx loops=200 live=1143720 handles=332 ws=86568960 gates=0
+namespaces=1 dynamic=3 permanent=3 live=1150232
+namespaces=1 dynamic=3 permanent=3 live=1150232
+namespaces=32 dynamic=34 permanent=34 live=1226888
+namespaces=32 dynamic=34 permanent=34 live=1268104
+[net8.0 recovery]
+child=73 denied=read,append flushed=1 recovered=2
+[net472 contention]
+workers=1 rows=64 denied=1 races=20 gates=0 sessions=0 live=547432 ws=38305792 threads=28 handles=385 ms=507
+workers=2 rows=128 denied=2 races=20 gates=0 sessions=0 live=1657816 ws=40038400 threads=29 handles=391 ms=126
+workers=4 rows=256 denied=4 races=20 gates=0 sessions=0 live=1956776 ws=40992768 threads=30 handles=396 ms=102
+workers=8 rows=512 denied=8 races=20 gates=0 sessions=0 live=2552008 ws=41398272 threads=33 handles=411 ms=109
+workers=16 rows=1024 denied=16 races=20 gates=0 sessions=0 live=3737168 ws=42856448 threads=34 handles=416 ms=160
+[net472 stress]
+csv loops=0 live=1494664 handles=372 ws=41418752 gates=0
+csv loops=100 live=2313376 handles=372 ws=41455616 gates=0
+csv loops=200 live=2313376 handles=372 ws=41467904 gates=0
+json loops=0 live=3052664 handles=410 ws=47280128 gates=0
+json loops=100 live=3077080 handles=410 ws=47378432 gates=0
+json loops=200 live=3077080 handles=410 ws=47398912 gates=0
+xml loops=0 live=3389056 handles=423 ws=50716672 gates=0
+xml loops=100 live=3389160 handles=423 ws=50720768 gates=0
+xml loops=200 live=3389160 handles=423 ws=50712576 gates=0
+xlsx loops=0 live=6346672 handles=435 ws=86253568 gates=0
+xlsx loops=100 live=6346720 handles=435 ws=86368256 gates=0
+xlsx loops=200 live=6346616 handles=435 ws=86315008 gates=0
+namespaces=1 dynamic=3 live=6358136
+namespaces=1 dynamic=3 live=6358208
+namespaces=32 dynamic=34 live=6450712
+namespaces=32 dynamic=34 live=6450688
+[net472 recovery]
+child=73 denied=read,append flushed=1 recovered=2

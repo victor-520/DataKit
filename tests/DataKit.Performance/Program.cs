@@ -12,10 +12,38 @@ using DataKit.Json;
 using DataKit.Xml;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+#if NETFRAMEWORK
+AppDomain.MonitoringIsEnabled = true;
+#endif
+if (args is ["interrupt", var directory])
+{
+    Contention.Interrupt(directory);
+    return;
+}
 var root = Path.GetFullPath("artifacts/P10-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
 try
 {
+    if (args.Length > 0 && args[0] == "soak")
+    {
+        Environment.ExitCode = await Soak.Run(args);
+        return;
+    }
+    if (args is ["contention"])
+    {
+        await Contention.Run(root);
+        return;
+    }
+    if (args is ["recovery"])
+    {
+        Contention.Recovery(root);
+        return;
+    }
+    if (args is ["extra", var size])
+    {
+        await Scenarios.Run(root, int.Parse(size));
+        return;
+    }
     if (args is ["p16"])
     {
         await CsvThroughput.Run(Path.Combine(root, "sample.csv"));
@@ -34,9 +62,7 @@ try
     string format = args[0];
     string file = Path.Combine(root, "sample." + format);
     using var process = Process.GetCurrentProcess();
-    Console.WriteLine(
-        "format,rows,trial,operation,ms,rowsPerSec,bytes,allocated,liveDelta,processPeakWS"
-    );
+    Console.WriteLine(Metrics.Header);
     for (int trial = 0; trial <= 3; trial++)
     {
         int n = trial == 0 ? 1000 : count;
@@ -137,18 +163,11 @@ try
         async Task Measure<T>(string operation, Func<Task<T>> action)
         {
             long before = GC.GetTotalMemory(true);
-            var gc = GC.GetGCMemoryInfo();
-            if (
-                gc.MemoryLoadBytes > gc.HighMemoryLoadThresholdBytes - 1536L * 1024 * 1024
-                || new DriveInfo(Path.GetPathRoot(root)!).AvailableFreeSpace
-                    < 2L * 1024 * 1024 * 1024
-            )
-                throw new InvalidOperationException("资源余量不足");
-            long start = GC.GetTotalAllocatedBytes(true);
+            var metrics = new Metrics(root, process);
             var timer = Stopwatch.StartNew();
             var result = await action();
             timer.Stop();
-            long allocated = GC.GetTotalAllocatedBytes(true) - start;
+            string counters = metrics.Finish(process, timer);
             long live = GC.GetTotalMemory(true) - before;
             GC.KeepAlive(result);
             if (operation is "read" or "deserialize")
@@ -166,10 +185,15 @@ try
             process.Refresh();
             if (trial > 0)
                 Console.WriteLine(
-                    $"{format},{n},{trial},{operation},{timer.Elapsed.TotalMilliseconds:F3},{n / timer.Elapsed.TotalSeconds:F0},{bytes},{allocated},{live},{process.PeakWorkingSet64}"
+                    $"{format},{n},{trial},{operation},{timer.Elapsed.TotalMilliseconds:F3},{n / timer.Elapsed.TotalSeconds:F0},{bytes},{counters},{live},{process.PeakWorkingSet64}"
                 );
         }
     }
+}
+catch (Exception error)
+{
+    Console.Error.WriteLine(error);
+    Environment.ExitCode = 1;
 }
 finally
 {
